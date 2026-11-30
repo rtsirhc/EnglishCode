@@ -22,7 +22,7 @@
       "offline": false,
       "offlineReason": "The board runs in the browser. Live responses require an internet connection.",
       "preview": "/gallery/covers/zero-conditional.svg",
-      "instructions": "Open the board in its own tab for projecting. Use the arrow keys to teach. Press T to open the private teacher dashboard, or Q to choose devices (1) or spoken play (2). Use the left arrow to revisit earlier screens. After each question, let the class read and discuss the feedback. Open the exit ticket whenever you are ready.",
+      "instructions": "Open the board in its own tab for projecting. Use the arrow keys to teach. Press T to open the private teacher dashboard, or Q to choose devices (1) or spoken play (2). Use the left arrow to revisit earlier screens. After each question, let the class read and discuss the feedback. Press E during a question or review to finish early and show the podium. Advance to open the two-rule exit ticket on phones. Advance again for the gradebook.",
       "requirements": "A teacher browser and projector. Device play uses an internet connection. Spoken play runs from the board.",
       "tags": [
         "zero conditional",

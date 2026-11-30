@@ -144,7 +144,7 @@ function receiveStudent(connection, data) {
     player.answers[room.round] = data.choice;
     saveRoom();
   }
-  if (data.action === 'write' && room.stage === 'write' && !player.rules && Array.isArray(data.rules) && data.rules.length === 2
+  if (data.action === 'write' && exitOpen() && !player.rules && Array.isArray(data.rules) && data.rules.length === 2
       && data.rules.every(rule => typeof rule === 'string' && rule.trim() && rule.length <= 280)) {
     player.rules = data.rules.map(rule => rule.trim());
     saveRoom();
@@ -153,7 +153,7 @@ function receiveStudent(connection, data) {
 
 function playerState(id) {
   const player = room.players[id];
-  const message = { type: 'state', stage: room.stage, round: room.round, deadline: room.deadline, paused: room.cursor != null,
+  const message = { type: 'state', stage: exitOpen() ? 'write' : room.stage, round: room.round, deadline: room.deadline, paused: room.cursor != null,
     correctCount: quizScore(player), total: room.shown.length, submitted: Boolean(player.rules), choice: player.answers[room.round] ?? null };
   if (room.stage === 'question' || room.stage === 'review') {
     const [prompt, options, correct, feedback] = questions[room.round];
@@ -178,14 +178,33 @@ function nextRound() {
   room.shown.push(room.round);
 }
 
+const classScore = () => room.shown.filter(i => room.votes?.[i] === questions[i][2]).length;
+function recordedScore(player) {
+  if (!player.manual) return quizScore(player);
+  return room.oral ? classScore() : player.quizCorrect ?? null;
+}
+function marks(player) {
+  const writing = player.grades.every(g => g !== '') ? player.grades.reduce((a, g) => a + Number(g), 0) : null;
+  const correct = recordedScore(player);
+  const final = writing === null || (room.shown.length && correct === null) ? null :
+    room.shown.length ? Math.round((4 * correct / room.shown.length + .6 * writing) * 10) / 10 : writing;
+  return { writing, final };
+}
+const exitOpen = () => ['write', 'results'].includes(room.stage);
 function frame() {
   return { stage: room.stage, slide: room.slide, round: room.round, oral: !!room.oral };
 }
 function act(action, payload) {
-  if (room.stage === 'lobby' && room.history?.[room.cursor]?.stage === 'mode' && ['devices','oral'].includes(action)) {
-    room.history.length = room.cursor;
-    room.cursor = null;
-    room.stage = 'mode';
+  if (room.history?.[room.cursor]?.stage === 'mode' && ['devices','oral'].includes(action)) {
+    if (!!room.oral === (action === 'oral')) {
+      room.cursor = null;
+      if (room.remaining) room.deadline = Date.now() + room.remaining;
+      delete room.remaining;
+      saveRoom();
+      return;
+    }
+    if ((room.shown.length || Object.keys(room.players).length) && !confirmRestart()) return;
+    act('restart');
   }
   const before = frame();
   room.history ||= [];
@@ -220,6 +239,9 @@ function act(action, payload) {
       if (room.slide < slides.length - 1) room.slide += 1;
       else room.stage = 'mode';
     } else if (room.stage === 'lobby' || (room.stage === 'review' && room.round < questions.length - 1)) nextRound();
+    else if (room.stage === 'review') room.stage = 'podium';
+    else if (room.stage === 'podium') room.stage = 'write';
+    else if (room.stage === 'write') room.stage = 'results';
     else if (room.stage === 'question') {
       room.stage = 'review';
       room.deadline = 0;
@@ -227,8 +249,8 @@ function act(action, payload) {
   }
 
   if (action === 'lobby' && room.stage === 'lesson') room.stage = 'mode';
-  if (action === 'write' && (room.stage === 'lobby' || room.stage === 'review')) {
-    room.stage = 'write';
+  if (action === 'finish' && ['lobby', 'question', 'review'].includes(room.stage)) {
+    room.stage = 'podium';
     room.deadline = 0;
   }
   if (action === 'grade') {
@@ -236,7 +258,7 @@ function act(action, payload) {
     if (row?.rules) row.grades[payload.index] = payload.value;
   }
   if (action === 'manual') {
-    room.players[uid()] = { name: payload.name, rules: payload.rules, answers: {}, grades: ['', '', ''], manual: true };
+    room.players[uid()] = { name: payload.name, rules: payload.rules, answers: {}, quizCorrect: payload.quizCorrect ?? null, grades: ['', '', ''], manual: true };
   }
   const restarting = action === 'restart' || action === 'reset';
   if (restarting) {
@@ -254,6 +276,7 @@ function act(action, payload) {
     connectionStatus = 'Connecting…';
     startTransport();
   }
+  room.history ||= [];
   if (!restarting && (before.stage !== room.stage || before.slide !== room.slide || before.round !== room.round)) room.history.push(before);
   saveRoom();
 }
@@ -278,7 +301,7 @@ function projection() {
   const view = room.history?.[room.cursor] || room;
   if (view.stage === 'mode') {
     app.dataset.projected = '';
-    app.innerHTML = '<section class="board quiz"><p class="eyebrow">Class challenge</p><h1>How will we play?</h1><ol class="options modes"><li><b>1</b><span>On your device<br><small>Scan, choose, and send two rules.</small></span></li><li><b>2</b><span>Out loud<br><small>Say a letter, explain it, then speak two rules.</small></span></li></ol></section>';
+    app.innerHTML = '<section class="board quiz"><p class="eyebrow">Class challenge</p><h1>How will we play?</h1><ol class="options modes"><li><b>1</b><span><button class="mode-pick" data-action="devices">On your device</button><br><small>Scan, choose, and send two rules.</small></span></li><li><b>2</b><span><button class="mode-pick" data-action="oral">Out loud</button><br><small>Say a letter, explain it, then speak two rules.</small></span></li></ol><button id="restart-game" type="button"><span aria-hidden="true">↻</span> Restart quiz</button></section>';
     return;
   }
   if (view.stage === 'lesson') {
@@ -295,7 +318,7 @@ function projection() {
     link.searchParams.set('join', room.id);
     app.innerHTML = '<section class="board join-board"><div>' + headings('Class challenge', 'Scan to join.', 'Enter your name on your phone. Use the same page for the exit ticket.')
       + '<p class="count">' + connected() + ' connected</p><a class="join-link" href="' + escape(link.href) + '" target="_blank" rel="noopener">Open or copy the join link</a>'
-      + '<p class="quiet">' + escape(connectionStatus) + '</p><button id="restart-game" type="button"><span aria-hidden="true">↻</span> Restart quiz</button></div><div id="qr" class="qr" aria-label="Room QR code"></div></section>';
+      + '<p class="quiet">' + escape(connectionStatus) + '</p></div><div id="qr" class="qr" aria-label="Room QR code"></div></section>';
     if (window.QRCode) new window.QRCode(document.querySelector('#qr'), { text: link.href, width: 280, height: 280, correctLevel: window.QRCode.CorrectLevel.M });
     return;
   }
@@ -308,6 +331,25 @@ function projection() {
     app.innerHTML = '<section class="board quiz">' + headings(review ? 'Review · ' + (view.round + 1) : 'Question ' + (view.round + 1), prompt)
       + '<ol class="options">' + choices + '</ol>' + (review ? '<p class="explain">' + feedback + '</p><p class="quiet">' + (view.oral ? 'Explain why this answer works.' : totals[correct] + ' of ' + totals.reduce((a,b)=>a+b,0) + ' answers correct') + '</p>'
       : '<p class="quiet">' + (view.oral ? 'Say A, B, C or D. Give one reason.' : totals.reduce((a,b)=>a+b,0) + ' answered · <span data-clock></span>') + '</p>') + '</section>';
+    return;
+  }
+  if (view.stage === 'results') {
+    teacherView(true);
+    return;
+  }
+  if (view.stage === 'podium') {
+    const ranked = Object.values(room.players).filter(p => !p.manual).sort((a,b) => quizScore(b) - quizScore(a));
+    let rank = 0;
+    const places = [];
+    for (let i = 0; i < ranked.length; i++) {
+      const score = quizScore(ranked[i]);
+      if (!i || score !== quizScore(ranked[i-1])) rank = i + 1;
+      if (rank > 3) break;
+      places.push('<li data-place="'+rank+'"><b>#'+rank+'</b><strong>'+escape(ranked[i].name)+'</strong><span>'+score+' / '+room.shown.length+'</span></li>');
+    }
+    const result = view.oral ? '<p class="sentence">Class score · '+classScore()+' / '+room.shown.length+'</p>'
+      : places.length ? '<ol class="podium-list">'+places.join('')+'</ol>' : '<p>No individual scores this round.</p>';
+    app.innerHTML = '<section class="board quiz podium">'+headings('Quiz complete', view.oral ? 'Class result' : 'Quiz podium')+result+'</section>';
     return;
   }
   if (view.oral) {
@@ -346,6 +388,8 @@ function studentView() {
     content = headings('Question ' + (snapshot.round + 1), outcome) + '<div class="explain">' + (snapshot.choice != null && snapshot.choice !== snapshot.correct ?
       '<p>Your answer · ' + escape(snapshot.options[snapshot.choice]) + '</p>' : '') + '<p><strong>' + escape(snapshot.options[snapshot.correct]) + '</strong></p><p>' +
       escape(snapshot.feedback) + '</p></div><p class="quiet">' + snapshot.correctCount + '/' + snapshot.total + ' correct · Wait for the next question.</p>';
+  } else if (nextView === 'podium') {
+    content = headings('Quiz complete', 'Your score · ' + snapshot.correctCount + '/' + snapshot.total, 'Look at the podium. Your exit ticket opens next.');
   } else if (nextView === 'write') {
     content = snapshot.submitted ? headings('Exit ticket', 'Rules received.', 'Your teacher can see both rules.') :
       headings('Exit ticket', 'Write two rules.', 'Use if or when. Use the present simple on both sides.')
@@ -362,7 +406,7 @@ function studentView() {
   updateClock();
 }
 
-function teacherView() {
+function teacherView(resultsOnly = false) {
   if (!room) {
     app.innerHTML = '<section class="desk">' + headings('Teacher dashboard', 'Open the lesson first.') + '<a href="./index.html">Open projection</a></section>';
     return;
@@ -370,27 +414,28 @@ function teacherView() {
   const lookingBack = room.cursor != null;
   const active = room.stage === 'question' && !room.oral && !lookingBack;
   const lastReview = room.stage === 'review' && room.round + 1 === questions.length;
-  const nextLabel = lookingBack ? 'Forward' : { mode: 'Choose a mode', lesson: 'Next slide', lobby: 'Start quiz', question: 'Reveal answer', review: 'Next question', write: 'Exit ticket open' }[room.stage];
+  const nextLabel = lookingBack ? 'Forward' : { mode: 'Choose a mode', lesson: 'Next slide', lobby: 'Start quiz', question: 'Reveal answer', review: lastReview ? 'Show podium' : 'Next question', podium: 'Open exit ticket', write: 'View gradebook', results: 'Gradebook open' }[room.stage];
   const criteria = ['Verb forms', 'Condition and result', 'Repeatability'];
   const gradeOptions = [[0, 1, 2, 3, 4], [0, .5, 1, 1.5, 2, 3], [0, .5, 1, 1.5, 2, 3]];
   const rows = Object.entries(room.players).map(([id, player]) => {
-    const quiz = quizScore(player);
+    const quiz = recordedScore(player);
     const selects = criteria.map((name, i) => '<td><select aria-label="' + name + ' for ' + escape(player.name) + '" data-player="' + id + '" data-grade="' + i
       + '"' + (!player.rules ? ' disabled' : '') + '><option value="">—</option>' + gradeOptions[i].map(value => '<option value="' + value + '"'
       + (String(value) === player.grades[i] ? ' selected' : '') + '>' + value + '</option>').join('') + '</select></td>').join('');
-    const grade = player.grades.every(value => value !== '') ? player.grades.reduce((sum, value) => sum + Number(value), 0) + '/10' : '—';
-    return '<tr><th scope="row">' + escape(player.name) + '</th><td>' + (player.manual ? '—' : quiz + '/' + room.shown.length) + '</td><td>'
-      + (player.rules ? '<ol>' + player.rules.map(rule => '<li>' + escape(rule) + '</li>').join('') + '</ol>' : 'Waiting for submission') + '</td>'
-      + selects + '<td><strong>' + grade + '</strong></td></tr>';
+    const { writing, final } = marks(player);
+    return '<tr><th scope="row">' + escape(player.name) + '</th><td>' + (quiz === null ? '—' : quiz + '/' + room.shown.length) + '</td>'
+      + [0,1].map(i => '<td>' + (player.rules ? escape(player.rules[i]) : 'Awaiting rule') + '</td>').join('')
+      + selects + '<td>' + (writing ?? '—') + '</td><td><strong>' + (final === null ? '—' : final+'/10') + '</strong></td></tr>';
   }).join('');
   const manual = document.querySelector('#manual');
-  app.innerHTML = '<section class="desk">' + headings('Teacher dashboard', 'Zero Conditional Lab')
-    + '<div class="controls"><button data-action="back"' + ((room.cursor ?? room.history?.length ?? 0) > 0 ? '' : ' disabled') + '>Previous</button>'
-    + '<button data-action="next" class="primary"' + (!lookingBack && (lastReview || ['mode','write'].includes(room.stage)) ? ' disabled' : '') + '>'
+  app.innerHTML = '<section class="desk">' + (resultsOnly ? headings('Assessment', 'Class gradebook') : headings('Teacher dashboard', 'Zero Conditional Lab'))
+    + (resultsOnly ? '<div class="controls"><button data-action="back">Previous</button><button data-action="csv">Download CSV</button></div>' : (
+    '<div class="controls"><button data-action="back"' + ((room.cursor ?? room.history?.length ?? 0) > 0 ? '' : ' disabled') + '>Previous</button>'
+    + '<button data-action="next" class="primary"' + (!lookingBack && ['mode','results'].includes(room.stage) ? ' disabled' : '') + '>'
     + nextLabel + '</button><button data-action="lobby"' + (room.stage === 'lesson' ? '' : ' disabled') + '>Choose quiz mode</button>'
-    + ((room.stage === 'mode' && !lookingBack || room.stage === 'lobby' && room.history?.[room.cursor]?.stage === 'mode') ? '<button data-action="devices">Play with devices</button><button data-action="oral">Play out loud</button>' : '')
+    + ((room.stage === 'mode' && !lookingBack || room.history?.[room.cursor]?.stage === 'mode') ? '<button data-action="devices">Play with devices</button><button data-action="oral">Play out loud</button>' : '')
     + (room.oral && room.stage === 'question' && !lookingBack ? ['A','B','C','D'].map((l,i)=>'<button data-vote="'+i+'">Record '+l+'</button>').join('') : '')
-    + '<button data-action="write"' + (!lookingBack && ['review', 'lobby'].includes(room.stage) ? '' : ' disabled') + '>Open exit ticket</button>'
+    + '<button data-action="finish"' + (!lookingBack && ['review', 'question', 'lobby'].includes(room.stage) ? '' : ' disabled') + '>Finish quiz · E</button>'
     + '<button data-action="csv">Download CSV</button><button data-action="reset">New class</button></div>'
     + '<p class="quiet">' + Object.keys(room.players).length + ' joined · ' + room.shown.length + '/20 questions shown'
     + (active ? ' · <span data-clock></span>' : '') + '</p>'
@@ -398,17 +443,24 @@ function teacherView() {
     + '<p><b>0–10 minutes.</b> Read the goal and rubric. Ask students to predict the paint color and name both verb tenses. Have someone move the condition and explain the comma. On the second ticket scan, ask what changed before revealing the stamp.</p>'
     + '<p><b>10–20 minutes.</b> Share the join link in Teams. Use around 8 questions. Invite one student per round to explain an option and advance when the class is ready.</p>'
     + '<p><b>20–30 minutes.</b> Open the exit ticket. Give students time to write independently. Invite two students by name, including someone who has not spoken, and let them share in chat or aloud. Score one sample and have the class revise before submitting.</p>'
-    + '<p>On the board, arrows or Space advance, T opens this dashboard, Q opens the mode choice. Press 1 for devices or 2 for spoken play. In spoken play, A–D records the class answer and the right arrow reveals feedback, E opens the exit ticket after feedback, and F toggles full screen. If someone cannot join, use Teams chat for answers and record their exit ticket here.</p></details>'
+    + '<p>On the board, arrows or Space advance, T opens this dashboard, Q opens the mode choice. Press 1 for devices or 2 for spoken play. In spoken play, A–D records the class answer and the right arrow reveals feedback, E ends the quiz and shows the podium. Advance once for the exit ticket and again for the gradebook, and F toggles full screen. If someone cannot join, use Teams chat for answers and record their exit ticket here.</p></details>'))
+    + '<p class="grade-weight"><strong>Quiz 40% · Two rules 60%</strong> · Final grade out of 10</p>'
     + '<details><summary>Scoring guide</summary><p><b>Verb forms /4.</b> One point for each correct target verb: condition and result in both rules.</p>'
     + '<p><b>Condition and result /3.</b> Per rule, give 1.5 for two clear clauses linked with if or when, 0.5 for an incomplete link, or 0 for missing evidence.</p>'
     + '<p><b>Repeatability /3.</b> Per rule, give 1.5 for a clear recurring result, 0.5 if one detail is missing, or 0 for a single event or missing evidence.</p>'
-    + '<p>The quiz score tracks practice. The writing rubric gives the lesson grade out of 10.</p></details>'
-    + '<div class="table-wrap"><table><thead><tr><th>Name</th><th>Quiz</th><th>Two written rules</th><th>Verbs /4</th><th>Parts /3</th><th>Repeats /3</th><th>Grade</th></tr></thead><tbody>'
-    + (rows || '<tr><td colspan="7">Student answers will appear here.</td></tr>') + '</tbody></table></div><div id="manual-slot"></div></section>';
+    + '<p>Quiz points are based on the questions shown. In spoken play, the quiz score is shared by the class. If you skip every question, only the writing rubric counts.</p></details>'
+    + '<div class="table-wrap"><table><thead><tr><th>Name</th><th>Quiz</th><th>Rule 1</th><th>Rule 2</th><th>Verbs /4</th><th>Parts /3</th><th>Repeats /3</th><th>Writing /10</th><th>Final /10</th></tr></thead><tbody>'
+    + (rows || '<tr><td colspan="9">Student answers will appear here.</td></tr>') + '</tbody></table></div><div id="manual-slot"></div></section>';
   const slot = document.querySelector('#manual-slot');
-  if (manual) slot.append(manual);
-  else slot.innerHTML = '<details id="manual"><summary>Record a spoken, paper or chat submission</summary><form id="manual-form">'
-    + '<label>Name<input name="name" required maxlength="60"></label><label>First rule<textarea name="first" required maxlength="280"></textarea></label>'
+  if (manual && manual.dataset.session === room.id && Boolean(manual.querySelector('[name=correct]')) === Boolean(!room.oral && room.shown.length)) {
+    slot.append(manual);
+    const correct = manual.querySelector('[name=correct]');
+    if (correct) { correct.max = room.shown.length; correct.previousSibling.textContent = 'Quiz answers correct (out of '+room.shown.length+')'; }
+  }
+  else slot.innerHTML = '<details id="manual" data-session="'+room.id+'"><summary>Record a spoken, paper or chat submission</summary><form id="manual-form">'
+    + '<label>Name<input name="name" required maxlength="60"></label>'
+    + (!room.oral && room.shown.length ? '<label>Quiz answers correct (out of '+room.shown.length+')<input type="number" name="correct" required min="0" max="'+room.shown.length+'"></label>' : '')
+    + '<label>First rule<textarea name="first" required maxlength="280"></textarea></label>'
     + '<label>Second rule<textarea name="second" required maxlength="280"></textarea></label><button class="primary">Add submission</button></form></details>';
 }
 
@@ -433,11 +485,10 @@ function updateClock() {
 }
 
 function downloadCsv() {
-  const rows = [['Name', 'Quiz correct', 'Questions shown', 'Rule 1', 'Rule 2', 'Verb forms /4', 'Parts /3', 'Repeatability /3', 'Grade /10']];
+  const rows = [['Name', 'Quiz correct', 'Questions shown', 'Rule 1', 'Rule 2', 'Verb forms /4', 'Parts /3', 'Repeatability /3', 'Writing /10', 'Final /10']];
   for (const player of Object.values(room.players)) {
-    const correct = quizScore(player);
-    const grade = player.grades.every(value => value !== '') ? player.grades.reduce((sum, value) => sum + Number(value), 0) : '';
-    rows.push([player.name, player.manual ? '' : correct, player.manual ? '' : room.shown.length, ...(player.rules || ['', '']), ...player.grades, grade]);
+    const { writing, final } = marks(player);
+    rows.push([player.name, recordedScore(player) ?? '', room.shown.length, ...(player.rules || ['', '']), ...player.grades, writing ?? '', final ?? '']);
   }
   const csv = rows.map(row => row.map(cell => {
     const text = String(cell);
@@ -459,6 +510,7 @@ function openTeacher() {
 }
 
 document.addEventListener('keydown', event => {
+  if (event.target.closest('input, select, textarea, [contenteditable=true]')) return;
   if (join || dashboard || event.repeat || event.ctrlKey || event.metaKey || event.altKey || (['A', 'BUTTON'].includes(event.target.tagName) && ['Enter',' '].includes(event.key))) return;
   if (['1','2'].includes(event.key)) act(event.key === '1' ? 'devices' : 'oral');
   if (room.oral && room.stage === 'question' && /^[a-d]$/i.test(event.key)) act('vote', event.key.toUpperCase().charCodeAt(0)-65);
@@ -466,7 +518,7 @@ document.addEventListener('keydown', event => {
   if (['ArrowLeft', 'PageUp'].includes(event.key)) { event.preventDefault(); act('back'); }
   if (event.key.toLowerCase() === 't') openTeacher();
   if (event.key.toLowerCase() === 'q' && room.stage === 'lesson') act('lobby');
-  if (event.key.toLowerCase() === 'e' && ['review', 'lobby'].includes(room.stage)) act('write');
+  if (event.key.toLowerCase() === 'e') act('finish');
   if (event.key.toLowerCase() === 'f') {
     const promise = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.();
     promise?.catch(() => {});
@@ -492,7 +544,7 @@ app.addEventListener('click', event => {
   }
   if (dashboard && button.hasAttribute('data-vote')) sendAction('vote', Number(button.dataset.vote));
   const action = button.dataset.action;
-  if (!action || !dashboard) return;
+  if (!action || join) return;
   if (action === 'csv') downloadCsv();
   else if (action !== 'reset' || window.confirm('Start a fresh class? Download any grades you want to keep first.')) sendAction(action);
 });
@@ -513,10 +565,10 @@ app.addEventListener('submit', event => {
     sendPending();
     render();
   }
-  if (event.target.id === 'manual-form' && dashboard) {
+  if (event.target.id === 'manual-form' && !join) {
     const [name, first, second] = ['name', 'first', 'second'].map(field => String(values.get(field)).trim());
     if (name && first && second) {
-      sendAction('manual', { name, rules: [first, second] });
+      sendAction('manual', { name, rules: [first, second], quizCorrect: values.has('correct') ? Number(values.get('correct')) : null });
       event.target.reset();
     }
   }
@@ -528,7 +580,7 @@ app.addEventListener('input', event => {
   write(playerKey, student);
 });
 app.addEventListener('change', event => {
-  if (dashboard && event.target.hasAttribute('data-grade')) {
+  if (!join && event.target.hasAttribute('data-grade')) {
     sendAction('grade', { id: event.target.dataset.player, index: Number(event.target.dataset.grade), value: event.target.value });
   }
 });

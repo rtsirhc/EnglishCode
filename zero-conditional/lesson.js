@@ -11,7 +11,7 @@ const scanner = (state) => `
   </div>`;
 
 export const slides = [
-  ['Goal · 30 minutes', 'Explain how things work.', `<p class="intro">Use the zero conditional to write two rules of your own.</p><p>Explore the pattern → play and review → write two rules</p>
+  ['Goal · 30 minutes', 'Explain how things work.', `<p class="intro">Use the zero conditional to write two rules of your own.</p><p>Explore the pattern → quiz (40%) → two written rules (60%)</p>
     <div class="rubric"><div><b>4</b>Verb forms</div><div><b>3</b>Condition and result</div><div><b>3</b>Repeatable results</div></div>`],
   ['Predict', 'What color do you get?', '<div class="mix"><span class="red">Red</span><b>+</b><span class="yellow">Yellow</span><b>→</b><span class="unknown">?</span></div><p>Imagine mixing red and yellow paint.</p>'],
   ['See the pattern', 'Same mix. Same result.', '<div class="mix reveal"><span class="red">Red</span><b>+</b><span class="yellow">Yellow</span><b>→</b><span class="orange">Orange</span></div>' + sentence('If you mix red and yellow paint,', 'you get orange.')],

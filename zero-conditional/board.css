@@ -211,3 +211,22 @@ details p,details form { margin-top: .6rem; }
   box-shadow:0 4px 12px #0b0e2460;
 }
 #restart-game span { font-size:1.12em; }
+
+.modes li { position:relative; }
+.mode-pick { padding:0; border:0; border-radius:inherit; color:inherit; background:transparent; font-weight:inherit; }
+.mode-pick::after { content:""; position:absolute; inset:0; border-radius:12px; }
+.modes li:focus-within { outline:3px solid white; outline-offset:3px; }
+.podium-list { list-style:none; padding:0; display:flex; flex-wrap:wrap; gap:.65em; align-items:flex-end; width:100%; }
+.podium-list li { --medal:#ffdf84; --rise:2em; flex:1 1 8em; min-width:0; display:grid; gap:.35em; padding:var(--rise) .8em .8em; border-top:4px solid var(--medal); border-radius:.6em; background:linear-gradient(155deg,#37334f,#1c2234); }
+.podium-list li[data-place="2"] { --medal:#cfdbf4; --rise:1.4em; }
+.podium-list li[data-place="3"] { --medal:#f3b991; --rise:.8em; }
+.podium-list b,.podium-list span { color:var(--medal); }
+.podium-list strong { overflow-wrap:anywhere; }
+.desk { grid-template-columns:minmax(0,1fr); }
+.table-wrap { border:1px solid #557179; border-radius:.7rem; }
+.table-wrap table { min-width:58rem; }
+.table-wrap thead { background:#28444c; }
+.table-wrap tbody tr:nth-child(even) { background:#1e323a; }
+.table-wrap th,.table-wrap td { border-right:1px solid #324d55; }
+.table-wrap td:nth-child(3),.table-wrap td:nth-child(4) { min-width:10rem; }
+.table-wrap td:last-child { color:var(--mint); white-space:nowrap; }
