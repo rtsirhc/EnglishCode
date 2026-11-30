@@ -154,3 +154,65 @@ details p,details form { margin-top: .6rem; }
 .options li.picked,.student-options button.chosen { box-shadow:inset 0 0 0 3px var(--tone); }
 .options li small {margin-left:auto}
 .modes li span {font-weight:750}.modes small {font-size:.7em;font-weight:450}
+
+/* Softer board lighting and sharper color cues for projection. */
+:root { background:#101b1e; --mint:#a7f3d2; --yellow:#ffe195; --line:#536c71; }
+.chalk {
+  background:
+    radial-gradient(ellipse at 18% 8%,#28534c 0,transparent 62%),
+    linear-gradient(145deg,#162e2e,#101b1e 82%);
+  box-shadow:inset 0 0 0 1px #99e5ce28,inset 0 8px #a7f3d2;
+}
+.eyebrow { letter-spacing:.13em; }
+.board h1 { letter-spacing:-.055em; line-height:1.03; }
+.intro { color:#e3f0e9; }
+.rubric div,.grammar div {
+  padding:.65em .8em;
+  border:1px solid #d6f6e133;
+  border-top:3px solid currentColor;
+  border-radius:.65rem;
+  background:linear-gradient(145deg,#bdf0d417,#15272960);
+}
+.examples div { border-bottom-color:#9ebcaa50; }
+.mix span { box-shadow:inset 0 0 0 1px #fff9, inset 0 -9px 15px #27201e28, 0 8px 18px #0004; }
+.scan-art {
+  border:1px solid #c0f6e95c;
+  border-bottom:4px solid #273f48;
+  border-radius:1rem;
+  background:linear-gradient(145deg,#31555c,#1a313b 58%,#13262e);
+  box-shadow:0 10px 22px #0004;
+}
+.reader { background:linear-gradient(105deg,#bcc9be,#778f92); box-shadow:0 3px 12px #0006; }
+.ticket { border-radius:4px;box-shadow:0 4px 10px #0006; }
+.join-board { background:radial-gradient(ellipse at top left,#3a386a,#1b2039 75%); }
+.qr { border:6px solid #e2defd;box-shadow:0 12px 36px #08091766; }
+.quiz { background:radial-gradient(ellipse at top right,#494070,#1c2240 53%,#13192d); }
+.options li,.student-options button {
+  color:#fffaf6;
+  border-radius:1rem;
+  border-width:1px 1px 1px 5px;
+  background-image:linear-gradient(135deg,#ffffff0f,transparent 70%);
+  box-shadow:0 5px 12px #0b0e24b3;
+}
+.options li:nth-child(1),.student-options button:nth-child(1) { background-color:#663243;--tone:#ffa6a7; }
+.options li:nth-child(2),.student-options button:nth-child(2) { background-color:#234c74;--tone:#a5d9ff; }
+.options li:nth-child(3),.student-options button:nth-child(3) { background-color:#54442a;--tone:#ffe08d; }
+.options li:nth-child(4),.student-options button:nth-child(4) { background-color:#25584e;--tone:#a8f2d6; }
+.explain { background:#284945;border-radius:.65rem;border-left-color:#a6efd0; }
+.phone { border-inline:1px solid #ffffff21;min-height:100vh; }
+.desk { background:#16272e; min-height:100vh; }
+.desk details { background:#1e353c; }
+#restart-game {
+  position:fixed;
+  bottom:clamp(.6rem,2vh,1.2rem);
+  right:clamp(.7rem,3vw,2.5rem);
+  z-index:2;
+  font-size:.875rem;
+  color:#efeafe;
+  background:#252544;
+  border-color:#a5a0d2;
+  box-shadow:0 4px 12px #0b0e2460;
+}
+body:has(#restart-game:not([hidden])) .board { padding-bottom:max(4.25rem,5vh); }
+body:has(#restart-game:not([hidden])) .folio { right:10rem; }
+#restart-game span { font-size:1.12em; }

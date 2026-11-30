@@ -2,6 +2,7 @@ import { slides } from './lesson.js';
 import { questions } from './bank.js';
 
 const app = document.querySelector('#app');
+const restartButton = document.querySelector('#restart-game');
 const url = new URL(location.href);
 const join = url.searchParams.get('join');
 const dashboard = url.searchParams.has('teacher');
@@ -205,7 +206,7 @@ function act(action, payload) {
     saveRoom();
     return;
   }
-  if (room.cursor != null && !['grade','manual','reset'].includes(action)) return;
+  if (room.cursor != null && !['grade','manual','reset','restart'].includes(action)) return;
   if (room.stage === 'mode' && ['devices','oral'].includes(action)) {
     room.oral = action === 'oral';
     if (room.oral) nextRound();
@@ -219,15 +220,15 @@ function act(action, payload) {
     if (room.stage === 'lesson') {
       if (room.slide < slides.length - 1) room.slide += 1;
       else room.stage = 'mode';
-    } else if (room.stage === 'lobby' || (room.stage === 'review' && room.round < questions.length - 1 && Date.now() >= room.deadline)) nextRound();
+    } else if (room.stage === 'lobby' || (room.stage === 'review' && room.round < questions.length - 1)) nextRound();
     else if (room.stage === 'question') {
       room.stage = 'review';
-      room.deadline = Date.now() + 18000;
+      room.deadline = 0;
     }
   }
 
   if (action === 'lobby' && room.stage === 'lesson') room.stage = 'mode';
-  if (action === 'write' && (room.stage === 'lobby' || (room.stage === 'review' && Date.now() >= room.deadline))) {
+  if (action === 'write' && (room.stage === 'lobby' || room.stage === 'review')) {
     room.stage = 'write';
     room.deadline = 0;
   }
@@ -238,13 +239,23 @@ function act(action, payload) {
   if (action === 'manual') {
     room.players[uid()] = { name: payload.name, rules: payload.rules, answers: {}, grades: ['', '', ''], manual: true };
   }
-  if (action === 'reset') {
+  const restarting = action === 'restart' || action === 'reset';
+  if (restarting) {
+    const lessonHistory = room.history.filter(screen => screen.stage === 'lesson');
+    if (before.stage === 'lesson') lessonHistory.push(before);
+    clearTimeout(reconnectTimer);
     peer?.destroy();
     clients.clear();
     room = freshRoom();
+    if (action === 'restart') {
+      room.stage = 'mode';
+      room.slide = before.slide;
+      room.history = lessonHistory;
+    }
+    connectionStatus = 'Connecting…';
     startTransport();
   }
-  if (action !== 'reset' && (before.stage !== room.stage || before.slide !== room.slide || before.round !== room.round)) room.history.push(before);
+  if (!restarting && (before.stage !== room.stage || before.slide !== room.slide || before.round !== room.round)) room.history.push(before);
   saveRoom();
 }
 
@@ -296,7 +307,7 @@ function projection() {
     const choices = answers.map((answer, i) => '<li class="' + (review && i === correct ? 'correct' : '') + (view.oral && room.votes?.[view.round] === i ? ' picked' : '') + '"><b>' + option(i) + '</b><span>' + answer +
       '</span>' + (review ? (i === correct ? '<strong>✓</strong>' : '') + (view.oral ? '' : '<small>' + totals[i] + '</small>') : '') + '</li>').join('');
     app.innerHTML = '<section class="board quiz">' + headings(review ? 'Review · ' + (view.round + 1) : 'Question ' + (view.round + 1), prompt)
-      + '<ol class="options">' + choices + '</ol>' + (review ? '<p class="explain">' + feedback + '</p><p class="quiet">' + (view.oral ? 'Explain why this answer works.' : totals[correct] + ' of ' + totals.reduce((a,b)=>a+b,0) + ' answers correct') + ' · <span data-clock></span></p>'
+      + '<ol class="options">' + choices + '</ol>' + (review ? '<p class="explain">' + feedback + '</p><p class="quiet">' + (view.oral ? 'Explain why this answer works.' : totals[correct] + ' of ' + totals.reduce((a,b)=>a+b,0) + ' answers correct') + '</p>'
       : '<p class="quiet">' + (view.oral ? 'Say A, B, C or D. Give one reason.' : totals.reduce((a,b)=>a+b,0) + ' answered · <span data-clock></span>') + '</p>') + '</section>';
     return;
   }
@@ -358,7 +369,7 @@ function teacherView() {
     return;
   }
   const lookingBack = room.cursor != null;
-  const active = room.stage === 'question' || room.stage === 'review';
+  const active = room.stage === 'question' && !room.oral && !lookingBack;
   const lastReview = room.stage === 'review' && room.round + 1 === questions.length;
   const nextLabel = lookingBack ? 'Forward' : { mode: 'Choose a mode', lesson: 'Next slide', lobby: 'Start quiz', question: 'Reveal answer', review: 'Next question', write: 'Exit ticket open' }[room.stage];
   const criteria = ['Verb forms', 'Condition and result', 'Repeatability'];
@@ -376,17 +387,17 @@ function teacherView() {
   const manual = document.querySelector('#manual');
   app.innerHTML = '<section class="desk">' + headings('Teacher dashboard', 'Zero Conditional Lab')
     + '<div class="controls"><button data-action="back"' + ((room.cursor ?? room.history?.length ?? 0) > 0 ? '' : ' disabled') + '>Previous</button>'
-    + '<button data-action="next" class="primary"' + (!lookingBack && (lastReview || ['mode','write'].includes(room.stage)) ? ' disabled' : '') + (!lookingBack && room.stage === 'review' && !lastReview ? ' data-hold disabled' : '') + '>'
+    + '<button data-action="next" class="primary"' + (!lookingBack && (lastReview || ['mode','write'].includes(room.stage)) ? ' disabled' : '') + '>'
     + nextLabel + '</button><button data-action="lobby"' + (room.stage === 'lesson' ? '' : ' disabled') + '>Choose quiz mode</button>'
     + ((room.stage === 'mode' && !lookingBack || room.stage === 'lobby' && room.history?.[room.cursor]?.stage === 'mode') ? '<button data-action="devices">Play with devices</button><button data-action="oral">Play out loud</button>' : '')
     + (room.oral && room.stage === 'question' && !lookingBack ? ['A','B','C','D'].map((l,i)=>'<button data-vote="'+i+'">Record '+l+'</button>').join('') : '')
-    + '<button data-action="write" ' + (room.stage === 'review' ? 'data-hold' : '') + (['review', 'lobby'].includes(room.stage) ? '' : ' disabled') + '>Open exit ticket</button>'
-    + '<button data-action="csv">Download CSV</button><button data-action="reset">New class</button></div>'
+    + '<button data-action="write"' + (!lookingBack && ['review', 'lobby'].includes(room.stage) ? '' : ' disabled') + '>Open exit ticket</button>'
+    + '<button data-action="csv">Download CSV</button><button data-action="restart">Restart quiz</button><button data-action="reset">New class</button></div>'
     + '<p class="quiet">' + Object.keys(room.players).length + ' joined · ' + room.shown.length + '/20 questions shown'
     + (active ? ' · <span data-clock></span>' : '') + '</p>'
     + '<details><summary>30-minute teaching plan</summary>'
     + '<p><b>0–10 minutes.</b> Read the goal and rubric. Ask students to predict the paint color and name both verb tenses. Have someone move the condition and explain the comma. On the second ticket scan, ask what changed before revealing the stamp.</p>'
-    + '<p><b>10–20 minutes.</b> Share the join link in Teams. Use around 8 questions. Invite one student per round to explain an option and leave the correction visible for at least 18 seconds.</p>'
+    + '<p><b>10–20 minutes.</b> Share the join link in Teams. Use around 8 questions. Invite one student per round to explain an option and advance when the class is ready.</p>'
     + '<p><b>20–30 minutes.</b> Open the exit ticket. Give students time to write independently. Invite two students by name, including someone who has not spoken, and let them share in chat or aloud. Score one sample and have the class revise before submitting.</p>'
     + '<p>On the board, arrows or Space advance, T opens this dashboard, Q opens the mode choice. Press 1 for devices or 2 for spoken play. In spoken play, A–D records the class answer and the right arrow reveals feedback, E opens the exit ticket after feedback, and F toggles full screen. If someone cannot join, use Teams chat for answers and record their exit ticket here.</p></details>'
     + '<details><summary>Scoring guide</summary><p><b>Verb forms /4.</b> One point for each correct target verb: condition and result in both rules.</p>'
@@ -403,6 +414,7 @@ function teacherView() {
 }
 
 function render() {
+  restartButton.hidden = Boolean(join || dashboard || room?.stage === 'lesson');
   if (join) studentView();
   else if (dashboard) teacherView();
   else projection();
@@ -411,12 +423,11 @@ function render() {
 
 function updateClock() {
   const current = join ? snapshot : room;
-  if (!current?.deadline || (!join && room.cursor != null)) return;
+  if (current?.stage !== 'question' || !current.deadline || (!join && room.cursor != null)) return;
   const left = Math.max(0, Math.ceil((current.deadline - Date.now()) / 1000));
   document.querySelectorAll('[data-clock]').forEach(el => {
-    el.textContent = current.stage === 'review' ? (left ? 'Read and discuss · ' + left + 's' : 'Ready to continue') : left + 's';
+    el.textContent = left + 's';
   });
-  document.querySelectorAll('[data-hold]').forEach(button => { button.disabled = left > 0; });
   if (join && current.stage === 'question' && left === 0) {
     document.querySelectorAll('[data-choice]').forEach(button => { button.disabled = true; });
   }
@@ -464,6 +475,14 @@ document.addEventListener('keydown', event => {
   }
 });
 
+function confirmRestart() {
+  return window.confirm('Restart the quiz and clear this round’s answers and grades? Device players will need the new join code.');
+}
+
+restartButton.addEventListener('click', () => {
+  if (confirmRestart()) act('restart');
+});
+
 app.addEventListener('click', event => {
   const button = event.target.closest('button');
   if (!button) return;
@@ -477,6 +496,7 @@ app.addEventListener('click', event => {
   const action = button.dataset.action;
   if (!action || !dashboard) return;
   if (action === 'csv') downloadCsv();
+  else if (action === 'restart') { if (confirmRestart()) sendAction(action); }
   else if (action !== 'reset' || window.confirm('Start a fresh class? Download any grades you want to keep first.')) sendAction(action);
 });
 
