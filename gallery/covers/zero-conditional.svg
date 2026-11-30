@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 340">
+<rect width="600" height="340" fill="#183027"/>
+<path d="M35 64H565M35 272H565" stroke="#678578" stroke-width="2"/>
+<circle cx="117" cy="173" r="51" fill="#ff827a"/>
+<circle cx="296" cy="173" r="51" fill="#ffe081"/>
+<circle cx="485" cy="173" r="51" fill="#ffad66"/>
+<path d="M184 173h47m-24-23v46m155-23h53m-16-17 16 17-16 17" fill="none" stroke="#f8f2db" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="35" y="48" font-family="monospace" font-weight="bold" font-size="21" fill="#a6efd0">ZERO CONDITIONAL LAB</text>
+<text x="35" y="305" font-family="monospace" font-size="20" fill="#f8f2db">IF + PRESENT SIMPLE → PRESENT SIMPLE</text>
+</svg>

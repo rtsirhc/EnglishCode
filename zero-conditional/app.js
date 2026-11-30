@@ -1,0 +1,475 @@
+import { slides } from './lesson.js';
+import { questions } from './bank.js';
+
+const app = document.querySelector('#app');
+const url = new URL(location.href);
+const join = url.searchParams.get('join');
+const dashboard = url.searchParams.has('teacher');
+const stateKey = 'englishcode-zero-lab-v1';
+const playerKey = stateKey + ':player:' + join;
+const commandKey = stateKey + ':command';
+const quizScore = player => room.shown.filter(index => player.answers[index] === questions[index][2]).length;
+const option = index => String.fromCharCode(65 + index);
+const uid = () => Array.from(crypto.getRandomValues(new Uint8Array(9)), n => n.toString(16).padStart(2, '0')).join('');
+const read = (key, fallback) => {
+  try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; }
+};
+function write(key, data) {
+  try { localStorage.setItem(key, JSON.stringify(data)); } catch { /* Active session remains available in memory. */ }
+}
+const escape = (value = '') => String(value).replace(/[&<>"']/g, ch => ({
+  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+})[ch]);
+const freshRoom = () => ({ id: 'zero-englishcode-' + uid(), stage: 'lesson', slide: 0, round: -1, shown: [], deadline: 0, players: {} });
+let room = read(stateKey, null);
+let student = read(playerKey, { id: uid(), name: '', drafts: ['', ''], answer: null, pending: false });
+let snapshot, peer, hostConnection;
+let connectionStatus = 'Connecting…';
+let reconnectTimer;
+const clients = new Map();
+
+function headings(label, title, description = '') {
+  return '<p class="eyebrow">' + label + '</p><h1>' + title + '</h1>' + (description ? '<p class="intro">' + description + '</p>' : '');
+}
+
+function queueReconnect() {
+  clearTimeout(reconnectTimer);
+  reconnectTimer = setTimeout(() => {
+    if (!navigator.onLine) { queueReconnect(); return; }
+    if (!peer || peer.destroyed) { startTransport(); return; }
+    if (peer.disconnected) {
+      if (peer.id) peer.reconnect();
+      else { peer.destroy(); startTransport(); }
+    } else if (join && peer.open && !hostConnection) {
+      connectStudent();
+    }
+  }, 2000);
+}
+
+function startTransport() {
+  if (!window.Peer) {
+    connectionStatus = 'Live connection unavailable. Reload to retry.';
+    render();
+    return;
+  }
+  peer = join ? new window.Peer() : new window.Peer(room.id);
+  peer.on('open', () => {
+    connectionStatus = join ? 'Finding your class…' : 'Room ready';
+    if (join) connectStudent();
+    render();
+  });
+  peer.on('disconnected', () => {
+    connectionStatus = 'Reconnecting…';
+    render();
+    queueReconnect();
+  });
+  peer.on('error', () => {
+    connectionStatus = 'Reconnecting… Check your internet connection.';
+    render();
+    queueReconnect();
+  });
+  if (!join) peer.on('connection', connection => {
+    connection.on('data', message => receiveStudent(connection, message));
+    const remove = () => {
+      for (const [id, current] of clients) {
+        if (current === connection) { clients.delete(id); saveRoom(); }
+      }
+    };
+    connection.on('close', remove);
+    connection.on('error', remove);
+  });
+}
+
+function sendPending() {
+  if (!hostConnection?.open || !student.name) return;
+  if (student.answer && snapshot?.stage === 'question' && snapshot.choice == null && student.answer.round === snapshot.round) {
+    hostConnection.send({ action: 'answer', ...student.answer });
+  }
+  if (student.pending && snapshot?.stage === 'write') {
+    hostConnection.send({ action: 'write', rules: student.drafts });
+  }
+}
+
+function connectStudent() {
+  const connection = peer.connect(join, { reliable: true });
+  hostConnection = connection;
+  const connecting = setTimeout(() => {
+    if (!connection.open) down();
+  }, 10000);
+  const down = () => {
+    if (hostConnection !== connection) return;
+    hostConnection = null;
+    clearTimeout(connecting);
+    connection.close();
+    connectionStatus = 'Reconnecting… Your draft is saved.';
+    render();
+    queueReconnect();
+  };
+  connection.on('open', () => {
+    clearTimeout(connecting);
+    connectionStatus = 'Connected';
+    if (student.name) connection.send({ action: 'hello', id: student.id, name: student.name });
+    render();
+  });
+  connection.on('data', message => {
+    if (hostConnection !== connection || message?.type !== 'state') return;
+    snapshot = message;
+    if (message.submitted) student.pending = false;
+    write(playerKey, student);
+    sendPending();
+    render();
+  });
+  connection.on('close', down);
+  connection.on('error', down);
+}
+
+function receiveStudent(connection, data) {
+  if (!data || typeof data !== 'object') return;
+  if (data.action === 'hello' && typeof data.id === 'string' && /^[a-f0-9]{18}$/.test(data.id)) {
+    const name = typeof data.name === 'string' ? data.name.trim().slice(0, 60) : '';
+    if (!name) return;
+    const previous = clients.get(data.id);
+    if (previous && previous !== connection) previous.close();
+    clients.set(data.id, connection);
+    room.players[data.id] ||= { name, answers: {}, rules: null, grades: ['', '', ''] };
+    saveRoom();
+    return;
+  }
+  const entry = [...clients].find(([, current]) => current === connection);
+  if (!entry) return;
+  const player = room.players[entry[0]];
+  if (data.action === 'answer' && room.stage === 'question' && data.round === room.round && Date.now() < room.deadline
+      && Number.isInteger(data.choice) && data.choice >= 0 && data.choice < questions[room.round][1].length
+      && player.answers[room.round] === undefined) {
+    player.answers[room.round] = data.choice;
+    saveRoom();
+  }
+  if (data.action === 'write' && room.stage === 'write' && !player.rules && Array.isArray(data.rules) && data.rules.length === 2
+      && data.rules.every(rule => typeof rule === 'string' && rule.trim() && rule.length <= 280)) {
+    player.rules = data.rules.map(rule => rule.trim());
+    saveRoom();
+  }
+}
+
+function playerState(id) {
+  const player = room.players[id];
+  const message = { type: 'state', stage: room.stage, round: room.round, deadline: room.deadline,
+    correctCount: quizScore(player), total: room.shown.length, submitted: Boolean(player.rules), choice: player.answers[room.round] ?? null };
+  if (room.stage === 'question' || room.stage === 'review') {
+    const [prompt, options, correct, feedback] = questions[room.round];
+    Object.assign(message, { prompt, options });
+    if (room.stage === 'review') Object.assign(message, { correct, feedback });
+  }
+  return message;
+}
+
+function saveRoom() {
+  write(stateKey, room);
+  for (const [id, connection] of clients) {
+    if (connection.open) connection.send(playerState(id));
+  }
+  render();
+}
+
+function nextRound() {
+  room.round += 1;
+  room.stage = 'question';
+  room.deadline = Date.now() + 25000;
+  room.shown.push(room.round);
+}
+
+function act(action, payload) {
+  if (action === 'next') {
+    if (room.stage === 'lesson') {
+      if (room.slide < slides.length - 1) room.slide += 1;
+      else room.stage = 'lobby';
+    } else if (room.stage === 'lobby' || (room.stage === 'review' && room.round < questions.length - 1 && Date.now() >= room.deadline)) nextRound();
+    else if (room.stage === 'question') {
+      room.stage = 'review';
+      room.deadline = Date.now() + 18000;
+    }
+  }
+  if (action === 'back' && room.stage === 'lesson') room.slide = Math.max(0, room.slide - 1);
+  if (action === 'lobby' && room.stage === 'lesson') room.stage = 'lobby';
+  if (action === 'write' && (room.stage === 'lobby' || (room.stage === 'review' && Date.now() >= room.deadline))) {
+    room.stage = 'write';
+    room.deadline = 0;
+  }
+  if (action === 'grade') {
+    const row = room.players[payload.id];
+    if (row?.rules) row.grades[payload.index] = payload.value;
+  }
+  if (action === 'manual') {
+    room.players[uid()] = { name: payload.name, rules: payload.rules, answers: {}, grades: ['', '', ''], manual: true };
+  }
+  if (action === 'reset') {
+    peer?.destroy();
+    clients.clear();
+    room = freshRoom();
+    startTransport();
+  }
+  saveRoom();
+}
+
+function sendAction(action, payload) {
+  if (dashboard) write(commandKey, { id: room.id, action, payload, stamp: uid() });
+  else act(action, payload);
+}
+
+const counts = () => {
+  const totals = questions[room.round][1].map(() => 0);
+  for (const player of Object.values(room.players)) {
+    const choice = player.answers[room.round];
+    if (choice !== undefined) totals[choice] += 1;
+  }
+  return totals;
+};
+const connected = () => clients.size;
+const answerCount = () => counts().reduce((sum, n) => sum + n, 0);
+
+function projection() {
+  if (room.stage === 'lesson') {
+    const [label, title, body] = slides[room.slide];
+    const displayKey = 'slide:' + room.slide;
+    if (app.dataset.projected === displayKey) return;
+    app.dataset.projected = displayKey;
+    app.innerHTML = '<section class="board chalk">' + headings(label, title) + body + '<div class="folio">' + (room.slide + 1) + ' / ' + slides.length + '</div></section>';
+    return;
+  }
+  app.dataset.projected = '';
+  if (room.stage === 'lobby') {
+    const link = new URL(url.pathname, url.origin);
+    link.searchParams.set('join', room.id);
+    app.innerHTML = '<section class="board join-board"><div>' + headings('Class challenge', 'Scan to join.', 'Enter your name on your phone. Use the same page for the exit ticket.')
+      + '<p class="count">' + connected() + ' connected</p><a class="join-link" href="' + escape(link.href) + '" target="_blank" rel="noopener">Open or copy the join link</a>'
+      + '<p class="quiet">' + escape(connectionStatus) + '</p></div><div id="qr" class="qr" aria-label="Room QR code"></div></section>';
+    if (window.QRCode) new window.QRCode(document.querySelector('#qr'), { text: link.href, width: 280, height: 280, correctLevel: window.QRCode.CorrectLevel.M });
+    return;
+  }
+  if (room.stage === 'question' || room.stage === 'review') {
+    const [prompt, answers, correct, feedback] = questions[room.round];
+    const review = room.stage === 'review';
+    const totals = counts();
+    const choices = answers.map((answer, i) => '<li class="' + (review && i === correct ? 'correct' : '') + '"><b>' + option(i) + '</b><span>' + answer +
+      '</span>' + (review ? '<strong>' + totals[i] + '</strong>' : '') + '</li>').join('');
+    app.innerHTML = '<section class="board quiz">' + headings(review ? 'Review · ' + (room.round + 1) : 'Question ' + (room.round + 1), prompt)
+      + '<ol class="options">' + choices + '</ol>' + (review ? '<p class="explain">' + feedback + '</p><p class="quiet">' + totals[correct] + ' of ' + answerCount() + ' answers correct · <span data-clock></span></p>'
+      : '<p class="quiet">' + answerCount() + ' answered · <span data-clock></span></p>') + '</section>';
+    return;
+  }
+  app.innerHTML = '<section class="board chalk">' + headings('Exit ticket', 'Write two rules.', 'Choose a game, a device or a habit. Write two zero conditional rules in your own words.')
+    + '<div class="grammar"><div class="condition">If or when + present simple</div><div class="result">Present simple</div></div>'
+    + '<p>Read both rules once. Send them on the same page you used to join.</p>'
+    + '<p class="count">' + Object.values(room.players).filter(p => p.rules).length + ' submitted</p></section>';
+}
+
+function studentView() {
+  // Preserve the open form and focus while reconnecting or receiving duplicate state.
+  const nextView = !student.name ? 'join' : snapshot?.stage || 'waiting';
+  const signature = JSON.stringify([nextView, snapshot?.round, snapshot?.choice, snapshot?.submitted, snapshot?.correctCount, student.answer, student.pending]);
+  const status = document.querySelector('#connection');
+  if (status && signature === app.dataset.view) {
+    status.textContent = connectionStatus;
+    return;
+  }
+  app.dataset.view = signature;
+  let content;
+  if (!student.name) {
+    content = headings('Zero Conditional Lab', 'Join the class.') + '<form id="enroll"><label>Your name<input name="name" maxlength="60" required autocomplete="nickname"></label><button class="primary">Join</button></form>';
+  } else if (nextView === 'question') {
+    const selected = snapshot.choice ?? (student.answer?.round === snapshot.round ? student.answer.choice : undefined);
+    content = headings('Question ' + (snapshot.round + 1), snapshot.prompt) + '<div class="student-options">' + snapshot.options.map((answer, i) =>
+      '<button data-choice="' + i + '" ' + (selected !== undefined ? 'disabled' : '') + ' class="' + (i === selected ? 'chosen' : '') + '"><b>' + option(i) + '</b> ' + answer + '</button>').join('')
+      + '</div><p class="quiet" data-clock></p><p>' + (snapshot.choice != null ? 'Answer received.' : selected !== undefined ? 'Sending answer…' : 'Choose one answer.') + '</p>';
+  } else if (nextView === 'review') {
+    const outcome = snapshot.choice == null ? 'Time’s up.' : snapshot.choice === snapshot.correct ? 'Correct.' : 'Let’s review.';
+    content = headings('Question ' + (snapshot.round + 1), outcome) + '<div class="explain">' + (snapshot.choice != null && snapshot.choice !== snapshot.correct ?
+      '<p>Your answer · ' + escape(snapshot.options[snapshot.choice]) + '</p>' : '') + '<p><strong>' + escape(snapshot.options[snapshot.correct]) + '</strong></p><p>' +
+      escape(snapshot.feedback) + '</p></div><p class="quiet">' + snapshot.correctCount + '/' + snapshot.total + ' correct · Wait for the next question.</p>';
+  } else if (nextView === 'write') {
+    content = snapshot.submitted ? headings('Exit ticket', 'Rules received.', 'Your teacher can see both rules.') :
+      headings('Exit ticket', 'Write two rules.', 'Use if or when. Use the present simple on both sides.')
+      + '<form id="rules"><label>Name<input readonly value="' + escape(student.name) + '"></label>'
+      + student.drafts.map((value, i) => '<label>Rule ' + (i + 1) + '<textarea data-draft="' + i + '" required maxlength="280" rows="3">' + escape(value) + '</textarea></label>').join('')
+      + '<button class="primary"' + (student.pending ? ' disabled' : '') + '>' + (student.pending ? 'Sending…' : 'Send both rules') + '</button></form>';
+  } else content = headings('You’re in', 'Hi, ' + escape(student.name) + '.', 'Keep this page open. The first question will appear here.');
+  app.innerHTML = '<section class="phone"><p id="connection" role="status">' + escape(connectionStatus) + '</p>' + content + '</section>';
+  updateClock();
+}
+
+function teacherView() {
+  if (!room) {
+    app.innerHTML = '<section class="desk">' + headings('Teacher dashboard', 'Open the lesson first.') + '<a href="./index.html">Open projection</a></section>';
+    return;
+  }
+  const active = room.stage === 'question' || room.stage === 'review';
+  const lastReview = room.stage === 'review' && room.round + 1 === questions.length;
+  const nextLabel = { lesson: 'Next slide', lobby: 'Start quiz', question: 'Reveal answer', review: 'Next question', write: 'Exit ticket open' }[room.stage];
+  const criteria = ['Verb forms', 'Condition and result', 'Repeatability'];
+  const gradeOptions = [[0, 1, 2, 3, 4], [0, .5, 1, 1.5, 2, 3], [0, .5, 1, 1.5, 2, 3]];
+  const rows = Object.entries(room.players).map(([id, player]) => {
+    const quiz = quizScore(player);
+    const selects = criteria.map((name, i) => '<td><select aria-label="' + name + ' for ' + escape(player.name) + '" data-player="' + id + '" data-grade="' + i
+      + '"' + (!player.rules ? ' disabled' : '') + '><option value="">—</option>' + gradeOptions[i].map(value => '<option value="' + value + '"'
+      + (String(value) === player.grades[i] ? ' selected' : '') + '>' + value + '</option>').join('') + '</select></td>').join('');
+    const grade = player.grades.every(value => value !== '') ? player.grades.reduce((sum, value) => sum + Number(value), 0) + '/10' : '—';
+    return '<tr><th scope="row">' + escape(player.name) + '</th><td>' + (player.manual ? '—' : quiz + '/' + room.shown.length) + '</td><td>'
+      + (player.rules ? '<ol>' + player.rules.map(rule => '<li>' + escape(rule) + '</li>').join('') + '</ol>' : 'Waiting for submission') + '</td>'
+      + selects + '<td><strong>' + grade + '</strong></td></tr>';
+  }).join('');
+  const manual = document.querySelector('#manual');
+  app.innerHTML = '<section class="desk">' + headings('Teacher dashboard', 'Zero Conditional Lab')
+    + '<div class="controls"><button data-action="back"' + (room.stage === 'lesson' ? '' : ' disabled') + '>Previous</button>'
+    + '<button data-action="next" class="primary"' + ((lastReview || room.stage === 'write') ? ' disabled' : '') + (room.stage === 'review' && !lastReview ? ' data-hold disabled' : '') + '>'
+    + nextLabel + '</button><button data-action="lobby"' + (room.stage === 'lesson' ? '' : ' disabled') + '>Show join code</button>'
+    + '<button data-action="write" ' + (room.stage === 'review' ? 'data-hold' : '') + (['review', 'lobby'].includes(room.stage) ? '' : ' disabled') + '>Open exit ticket</button>'
+    + '<button data-action="csv">Download CSV</button><button data-action="reset">New class</button></div>'
+    + '<p class="quiet">' + Object.keys(room.players).length + ' joined · ' + room.shown.length + '/20 questions shown'
+    + (active ? ' · <span data-clock></span>' : '') + '</p>'
+    + '<details><summary>30-minute teaching plan</summary>'
+    + '<p><b>0–10 minutes.</b> Read the goal and rubric. Ask students to predict the paint color and name both verb tenses. Have someone move the condition and explain the comma. On the second ticket scan, ask what changed before revealing the stamp.</p>'
+    + '<p><b>10–20 minutes.</b> Share the join link in Teams. Use around 8 questions. Invite one student per round to explain an option and leave the correction visible for at least 18 seconds.</p>'
+    + '<p><b>20–30 minutes.</b> Open the exit ticket. Give students time to write independently. Invite two students by name, including someone who has not spoken, and let them share in chat or aloud. Score one sample and have the class revise before submitting.</p>'
+    + '<p>On the board, arrows or Space advance, T opens this dashboard, Q shows the QR code, E opens the exit ticket after feedback, and F toggles full screen. If someone cannot join, use Teams chat for answers and record their exit ticket here.</p></details>'
+    + '<details><summary>Scoring guide</summary><p><b>Verb forms /4.</b> One point for each correct target verb: condition and result in both rules.</p>'
+    + '<p><b>Condition and result /3.</b> Per rule, give 1.5 for two clear clauses linked with if or when, 0.5 for an incomplete link, or 0 for missing evidence.</p>'
+    + '<p><b>Repeatability /3.</b> Per rule, give 1.5 for a clear recurring result, 0.5 if one detail is missing, or 0 for a single event or missing evidence.</p>'
+    + '<p>The quiz score tracks practice. The writing rubric gives the lesson grade out of 10.</p></details>'
+    + '<div class="table-wrap"><table><thead><tr><th>Name</th><th>Quiz</th><th>Two written rules</th><th>Verbs /4</th><th>Parts /3</th><th>Repeats /3</th><th>Grade</th></tr></thead><tbody>'
+    + (rows || '<tr><td colspan="7">Student answers will appear here.</td></tr>') + '</tbody></table></div><div id="manual-slot"></div></section>';
+  const slot = document.querySelector('#manual-slot');
+  if (manual) slot.append(manual);
+  else slot.innerHTML = '<details id="manual"><summary>Record a paper or chat submission</summary><form id="manual-form">'
+    + '<label>Name<input name="name" required maxlength="60"></label><label>First rule<textarea name="first" required maxlength="280"></textarea></label>'
+    + '<label>Second rule<textarea name="second" required maxlength="280"></textarea></label><button class="primary">Add submission</button></form></details>';
+}
+
+function render() {
+  if (join) studentView();
+  else if (dashboard) teacherView();
+  else projection();
+  updateClock();
+}
+
+function updateClock() {
+  const current = join ? snapshot : room;
+  if (!current?.deadline) return;
+  const left = Math.max(0, Math.ceil((current.deadline - Date.now()) / 1000));
+  document.querySelectorAll('[data-clock]').forEach(el => {
+    el.textContent = current.stage === 'review' ? (left ? 'Read and discuss · ' + left + 's' : 'Ready to continue') : left + 's';
+  });
+  document.querySelectorAll('[data-hold]').forEach(button => { button.disabled = left > 0; });
+  if (join && current.stage === 'question' && left === 0) {
+    document.querySelectorAll('[data-choice]').forEach(button => { button.disabled = true; });
+  }
+  if (!join && !dashboard && current.stage === 'question' && Date.now() >= current.deadline) act('next');
+}
+
+function downloadCsv() {
+  const rows = [['Name', 'Quiz correct', 'Questions shown', 'Rule 1', 'Rule 2', 'Verb forms /4', 'Parts /3', 'Repeatability /3', 'Grade /10']];
+  for (const player of Object.values(room.players)) {
+    const correct = quizScore(player);
+    const grade = player.grades.every(value => value !== '') ? player.grades.reduce((sum, value) => sum + Number(value), 0) : '';
+    rows.push([player.name, player.manual ? '' : correct, player.manual ? '' : room.shown.length, ...(player.rules || ['', '']), ...player.grades, grade]);
+  }
+  const csv = rows.map(row => row.map(cell => {
+    const text = String(cell);
+    const value = /^[\s]*[=+@-]/.test(text) ? "'" + text : text;
+    return '"' + value.replaceAll('"', '""') + '"';
+  }).join(',')).join('\r\n');
+  const anchor = document.createElement('a');
+  const file = URL.createObjectURL(new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8' }));
+  anchor.href = file;
+  anchor.download = 'zero-conditional-exit-tickets.csv';
+  anchor.click();
+  setTimeout(() => URL.revokeObjectURL(file), 1000);
+}
+
+function openTeacher() {
+  const link = new URL(url.pathname, url.origin);
+  link.searchParams.set('teacher', '1');
+  window.open(link.href, '_blank', 'noopener');
+}
+
+document.addEventListener('keydown', event => {
+  if (join || dashboard || event.repeat || event.ctrlKey || event.metaKey || event.altKey || ['A', 'BUTTON'].includes(event.target.tagName)) return;
+  if (['ArrowRight', 'PageDown', ' '].includes(event.key)) { event.preventDefault(); act('next'); }
+  if (['ArrowLeft', 'PageUp'].includes(event.key)) { event.preventDefault(); act('back'); }
+  if (event.key.toLowerCase() === 't') openTeacher();
+  if (event.key.toLowerCase() === 'q' && room.stage === 'lesson') act('lobby');
+  if (event.key.toLowerCase() === 'e' && ['review', 'lobby'].includes(room.stage)) act('write');
+  if (event.key.toLowerCase() === 'f') {
+    const promise = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.();
+    promise?.catch(() => {});
+  }
+});
+
+app.addEventListener('click', event => {
+  const button = event.target.closest('button');
+  if (!button) return;
+  if (button.hasAttribute('data-choice') && snapshot?.stage === 'question' && Date.now() < snapshot.deadline) {
+    student.answer = { round: snapshot.round, choice: Number(button.dataset.choice) };
+    write(playerKey, student);
+    sendPending();
+    render();
+  }
+  const action = button.dataset.action;
+  if (!action || !dashboard) return;
+  if (action === 'csv') downloadCsv();
+  else if (action !== 'reset' || window.confirm('Start a fresh class? Download any grades you want to keep first.')) sendAction(action);
+});
+
+app.addEventListener('submit', event => {
+  event.preventDefault();
+  const values = new FormData(event.target);
+  if (event.target.id === 'enroll') {
+    student.name = String(values.get('name')).trim();
+    if (!student.name) return;
+    write(playerKey, student);
+    if (hostConnection?.open) hostConnection.send({ action: 'hello', id: student.id, name: student.name });
+    render();
+  }
+  if (event.target.id === 'rules' && student.drafts.every(text => text.trim())) {
+    student.pending = true;
+    write(playerKey, student);
+    sendPending();
+    render();
+  }
+  if (event.target.id === 'manual-form' && dashboard) {
+    const [name, first, second] = ['name', 'first', 'second'].map(field => String(values.get(field)).trim());
+    if (name && first && second) {
+      sendAction('manual', { name, rules: [first, second] });
+      event.target.reset();
+    }
+  }
+});
+
+app.addEventListener('input', event => {
+  if (!event.target.hasAttribute('data-draft')) return;
+  student.drafts[Number(event.target.dataset.draft)] = event.target.value;
+  write(playerKey, student);
+});
+app.addEventListener('change', event => {
+  if (dashboard && event.target.hasAttribute('data-grade')) {
+    sendAction('grade', { id: event.target.dataset.player, index: Number(event.target.dataset.grade), value: event.target.value });
+  }
+});
+window.addEventListener('storage', event => {
+  if (dashboard && event.key === stateKey) {
+    room = read(stateKey, null);
+    render();
+  }
+  if (!join && !dashboard && event.key === commandKey) {
+    const command = read(commandKey, null);
+    if (command?.id === room.id) act(command.action, command.payload);
+  }
+});
+window.addEventListener('online', queueReconnect);
+setInterval(updateClock, 250);
+if (join) startTransport();
+else if (!dashboard) {
+  room ||= freshRoom();
+  saveRoom();
+  startTransport();
+}
+render();

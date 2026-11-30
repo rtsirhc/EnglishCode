@@ -2,6 +2,36 @@
   "version": 1,
   "games": [
     {
+      "id": "zero-conditional-lab",
+      "title": "Zero Conditional Lab",
+      "levels": [
+        "A2",
+        "B1"
+      ],
+      "skills": [
+        "Grammar",
+        "Writing"
+      ],
+      "theme": "classroom",
+      "description": "An interactive grammar lesson with a concert scanner, a live quiz and a two-rule exit ticket.",
+      "entry": "/zero-conditional/index.html",
+      "source": "faro",
+      "contentModel": "fixed",
+      "duration": 30,
+      "players": "Teacher and class",
+      "offline": false,
+      "offlineReason": "The board runs in the browser. Live responses require an internet connection.",
+      "preview": "/gallery/covers/zero-conditional.svg",
+      "instructions": "Open the board in its own tab for projecting. Use the arrow keys to teach. Press T to open the private teacher dashboard, or Q to show the join QR. After each question, let the class read and discuss the feedback. Open the exit ticket whenever you are ready.",
+      "requirements": "A teacher browser, student phones or computers, and an internet connection for the live room.",
+      "tags": [
+        "zero conditional",
+        "present simple",
+        "live quiz",
+        "exit ticket"
+      ]
+    },
+    {
       "id": "optician-sprint",
       "title": "Focus Lab 20/20",
       "levels": [
