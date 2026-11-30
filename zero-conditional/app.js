@@ -2,7 +2,6 @@ import { slides } from './lesson.js';
 import { questions } from './bank.js';
 
 const app = document.querySelector('#app');
-const restartButton = document.querySelector('#restart-game');
 const url = new URL(location.href);
 const join = url.searchParams.get('join');
 const dashboard = url.searchParams.has('teacher');
@@ -296,7 +295,7 @@ function projection() {
     link.searchParams.set('join', room.id);
     app.innerHTML = '<section class="board join-board"><div>' + headings('Class challenge', 'Scan to join.', 'Enter your name on your phone. Use the same page for the exit ticket.')
       + '<p class="count">' + connected() + ' connected</p><a class="join-link" href="' + escape(link.href) + '" target="_blank" rel="noopener">Open or copy the join link</a>'
-      + '<p class="quiet">' + escape(connectionStatus) + '</p></div><div id="qr" class="qr" aria-label="Room QR code"></div></section>';
+      + '<p class="quiet">' + escape(connectionStatus) + '</p><button id="restart-game" type="button"><span aria-hidden="true">↻</span> Restart quiz</button></div><div id="qr" class="qr" aria-label="Room QR code"></div></section>';
     if (window.QRCode) new window.QRCode(document.querySelector('#qr'), { text: link.href, width: 280, height: 280, correctLevel: window.QRCode.CorrectLevel.M });
     return;
   }
@@ -392,7 +391,7 @@ function teacherView() {
     + ((room.stage === 'mode' && !lookingBack || room.stage === 'lobby' && room.history?.[room.cursor]?.stage === 'mode') ? '<button data-action="devices">Play with devices</button><button data-action="oral">Play out loud</button>' : '')
     + (room.oral && room.stage === 'question' && !lookingBack ? ['A','B','C','D'].map((l,i)=>'<button data-vote="'+i+'">Record '+l+'</button>').join('') : '')
     + '<button data-action="write"' + (!lookingBack && ['review', 'lobby'].includes(room.stage) ? '' : ' disabled') + '>Open exit ticket</button>'
-    + '<button data-action="csv">Download CSV</button><button data-action="restart">Restart quiz</button><button data-action="reset">New class</button></div>'
+    + '<button data-action="csv">Download CSV</button><button data-action="reset">New class</button></div>'
     + '<p class="quiet">' + Object.keys(room.players).length + ' joined · ' + room.shown.length + '/20 questions shown'
     + (active ? ' · <span data-clock></span>' : '') + '</p>'
     + '<details><summary>30-minute teaching plan</summary>'
@@ -414,7 +413,6 @@ function teacherView() {
 }
 
 function render() {
-  restartButton.hidden = Boolean(join || dashboard || room?.stage === 'lesson');
   if (join) studentView();
   else if (dashboard) teacherView();
   else projection();
@@ -479,13 +477,13 @@ function confirmRestart() {
   return window.confirm('Restart the quiz and clear this round’s answers and grades? Device players will need the new join code.');
 }
 
-restartButton.addEventListener('click', () => {
-  if (confirmRestart()) act('restart');
-});
-
 app.addEventListener('click', event => {
   const button = event.target.closest('button');
   if (!button) return;
+  if (button.id === 'restart-game') {
+    if (confirmRestart()) act('restart');
+    return;
+  }
   if (button.hasAttribute('data-choice') && snapshot?.stage === 'question' && Date.now() < snapshot.deadline) {
     student.answer = { round: snapshot.round, choice: Number(button.dataset.choice) };
     write(playerKey, student);
@@ -496,7 +494,6 @@ app.addEventListener('click', event => {
   const action = button.dataset.action;
   if (!action || !dashboard) return;
   if (action === 'csv') downloadCsv();
-  else if (action === 'restart') { if (confirmRestart()) sendAction(action); }
   else if (action !== 'reset' || window.confirm('Start a fresh class? Download any grades you want to keep first.')) sendAction(action);
 });
 

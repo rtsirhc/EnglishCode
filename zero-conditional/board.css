@@ -203,16 +203,11 @@ details p,details form { margin-top: .6rem; }
 .desk { background:#16272e; min-height:100vh; }
 .desk details { background:#1e353c; }
 #restart-game {
-  position:fixed;
-  bottom:clamp(.6rem,2vh,1.2rem);
-  right:clamp(.7rem,3vw,2.5rem);
-  z-index:2;
+  margin-top:.5rem;
   font-size:.875rem;
   color:#efeafe;
   background:#252544;
   border-color:#a5a0d2;
   box-shadow:0 4px 12px #0b0e2460;
 }
-body:has(#restart-game:not([hidden])) .board { padding-bottom:max(4.25rem,5vh); }
-body:has(#restart-game:not([hidden])) .folio { right:10rem; }
 #restart-game span { font-size:1.12em; }
