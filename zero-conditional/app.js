@@ -257,10 +257,12 @@ function projection() {
       : '<p class="quiet">' + answerCount() + ' answered · <span data-clock></span></p>') + '</section>';
     return;
   }
+  const topScore = Math.max(0, ...Object.values(room.players).map(quizScore));
+  const recap = room.shown.length ? '<p class="quiet">Quiz complete · Top score ' + topScore + '/' + room.shown.length + '</p>' : '';
   app.innerHTML = '<section class="board chalk">' + headings('Exit ticket', 'Write two rules.', 'Choose a game, a device or a habit. Write two zero conditional rules in your own words.')
     + '<div class="grammar"><div class="condition">If or when + present simple</div><div class="result">Present simple</div></div>'
     + '<p>Read both rules once. Send them on the same page you used to join.</p>'
-    + '<p class="count">' + Object.values(room.players).filter(p => p.rules).length + ' submitted</p></section>';
+    + '<p class="count">' + Object.values(room.players).filter(p => p.rules).length + ' submitted</p>' + recap + '</section>';
 }
 
 function studentView() {
@@ -289,6 +291,7 @@ function studentView() {
   } else if (nextView === 'write') {
     content = snapshot.submitted ? headings('Exit ticket', 'Rules received.', 'Your teacher can see both rules.') :
       headings('Exit ticket', 'Write two rules.', 'Use if or when. Use the present simple on both sides.')
+      + (snapshot.total ? '<p>Your quiz score · ' + snapshot.correctCount + '/' + snapshot.total + '</p>' : '')
       + '<form id="rules"><label>Name<input readonly value="' + escape(student.name) + '"></label>'
       + student.drafts.map((value, i) => '<label>Rule ' + (i + 1) + '<textarea data-draft="' + i + '" required maxlength="280" rows="3">' + escape(value) + '</textarea></label>').join('')
       + '<button class="primary"' + (student.pending ? ' disabled' : '') + '>' + (student.pending ? 'Sending…' : 'Send both rules') + '</button></form>';
@@ -388,7 +391,7 @@ function downloadCsv() {
 function openTeacher() {
   const link = new URL(url.pathname, url.origin);
   link.searchParams.set('teacher', '1');
-  window.open(link.href, '_blank', 'noopener');
+  window.open(link.href, '_blank', 'noopener,popup,width=1180,height=810');
 }
 
 document.addEventListener('keydown', event => {
