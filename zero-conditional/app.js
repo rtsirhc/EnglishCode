@@ -1,3 +1,4 @@
+import { pollRoom } from './room-sync.js';
 import { slides } from './lesson.js';
 import { questions } from './bank.js';
 
@@ -27,6 +28,64 @@ let snapshot, peer, hostConnection;
 let connectionStatus = 'Connecting…';
 let reconnectTimer, registrationTimer;
 let admitted = false;
+const relayStudent = !!join && url.searchParams.get('via') === 'https';
+let relay, relayRoom, relayStatus = '', directOnly = false;
+let onlineStudents = [];
+let lastRoster = '';
+let lastTeacherAction = Date.now();
+function startRelay() {
+  if (relay || dashboard) return;
+  if (join && !relayStudent || !join && (room.oral || ['lesson','mode'].includes(room.stage) || directOnly)) return;
+  if (!join && !room.hostKey) {
+    room.hostKey = uid() + uid();
+    write(stateKey, room);
+  }
+  if (join && !student.key) {
+    student.key = uid() + uid();
+    write(playerKey, student);
+  }
+  relay = pollRoom(() => {
+    if (join) return student.name && { action:'student', room:join, studentKey:student.key, name:student.name, answer:student.answer, rules:student.pending ? student.drafts : null };
+    if (room.oral || ['lesson','mode'].includes(room.stage) || Date.now() - lastTeacherAction > 7200000) return;
+    return { action:'host', hostKey:room.hostKey, state:{stage:room.stage, round:room.round, deadline:room.deadline, paused:room.cursor != null} };
+  }, reply => {
+    if (join) {
+      admitted = true;
+      snapshot = reply;
+      connectionStatus = 'Connected';
+      if (reply.submitted) student.pending = false;
+      write(playerKey, student);
+      render();
+      return;
+    }
+    const first = relayRoom !== reply.room || relayStatus !== 'Room ready';
+    relayRoom = reply.room;
+    relayStatus = 'Room ready';
+    onlineStudents = Object.keys(reply.players).filter(id => Date.now() - reply.players[id].seen < 25000);
+    let changed = false;
+    for (const [id, incoming] of Object.entries(reply.players)) {
+      const previous = room.players[id];
+      if (!previous || JSON.stringify(previous.answers) !== JSON.stringify(incoming.answers) || (!previous.rules && incoming.rules)) {
+        room.players[id] = { name:incoming.name, answers:incoming.answers, rules:incoming.rules || previous?.rules || null, grades:previous?.grades || ['', '', ''] };
+        changed = true;
+      }
+    }
+    if (changed) write(stateKey, room);
+    const names = onlineStudents.join(',');
+    if (changed || first || names !== lastRoster) render();
+    lastRoster = names;
+  }, message => {
+    if (join) {
+      admitted = false;
+      connectionStatus = message === 'room_offline' ? 'Teacher offline or room expired. Check the current QR code.' : message === 'room_full' ? 'Room is full.' : 'Reconnecting to your class…';
+    } else if (message === 'unconfigured' && !relayRoom) {
+      directOnly = true;
+      relay.stop(); relay = null;
+    } else relayStatus = 'Reconnecting to class server…';
+    render();
+  });
+  relay.pump();
+}
 const pendingJoins = new Set();
 const clients = new Map();
 
@@ -49,6 +108,7 @@ function queueReconnect() {
 }
 
 function startTransport() {
+  if (relayStudent) { startRelay(); return; }
   if (!window.Peer) {
     connectionStatus = 'Live connection unavailable. Reload to retry.';
     render();
@@ -96,6 +156,7 @@ function startTransport() {
 }
 
 function sendPending() {
+  if (relayStudent) { relay?.pump(); return; }
   if (!hostConnection?.open || !student.name) return;
   if (student.answer && snapshot?.stage === 'question' && snapshot.choice == null && student.answer.round === snapshot.round) {
     hostConnection.send({ action: 'answer', ...student.answer });
@@ -106,6 +167,7 @@ function sendPending() {
 }
 
 function announceStudent() {
+  if (relayStudent) { connectionStatus = 'Joining the class…'; relay?.pump(); return; }
   clearTimeout(registrationTimer);
   if (!hostConnection?.open || !student.name || admitted) return;
   connectionStatus = 'Waiting for the teacher’s room to confirm…';
@@ -193,6 +255,8 @@ function playerState(id) {
 }
 
 function saveRoom() {
+  if (!relay) startRelay();
+  else relay.pump();
   write(stateKey, room);
   for (const [id, connection] of clients) {
     if (connection.open) connection.send(playerState(id));
@@ -224,6 +288,7 @@ function frame() {
   return { stage: room.stage, slide: room.slide, round: room.round, oral: !!room.oral };
 }
 function act(action, payload) {
+  lastTeacherAction = Date.now();
   if (room.history?.[room.cursor]?.stage === 'mode' && ['devices','oral'].includes(action)) {
     if (!!room.oral === (action === 'oral')) {
       room.cursor = null;
@@ -294,6 +359,7 @@ function act(action, payload) {
     const lessonHistory = room.history.filter(screen => screen.stage === 'lesson');
     if (before.stage === 'lesson') lessonHistory.push(before);
     clearTimeout(reconnectTimer);
+    relay?.stop(); relay = null; relayRoom = null; directOnly = false; relayStatus = ''; onlineStudents = []; lastRoster = '';
     peer?.destroy();
     clients.clear();
     pendingJoins.clear();
@@ -324,7 +390,7 @@ const counts = (round = room.round) => {
   }
   return totals;
 };
-const connected = () => clients.size;
+const connected = () => clients.size + onlineStudents.length;
 const answerCount = () => counts().reduce((sum, n) => sum + n, 0);
 
 function projection() {
@@ -345,15 +411,20 @@ function projection() {
   app.dataset.projected = '';
   if (view.stage === 'lobby') {
     const link = new URL(url.pathname, url.origin);
-    link.searchParams.set('join', room.id);
+    if (!relayRoom && !directOnly) {
+      app.innerHTML = '<section class="board">' + headings('Class challenge', 'Opening the room…', relayStatus || 'Preparing the student link.') + '</section>';
+      return;
+    }
+    link.searchParams.set('join', relayRoom || room.id);
+    if (relayRoom) link.searchParams.set('via', 'https');
     const pending = [...pendingJoins].filter(connection => connection.open).length;
-    const roster = [...clients.keys()].map(id => escape(room.players[id].name)).join(' · ');
+    const roster = [...clients.keys(), ...onlineStudents].map(id => escape(room.players[id].name)).join(' · ');
     app.innerHTML = '<section class="board join-board"><div>' + headings('Class challenge', 'Scan to join.', 'Enter your name on your phone. Use the same page for the exit ticket.')
       + '<p class="count">' + connected() + ' connected</p>'
       + (roster ? '<p class="lobby-roster">' + roster + '</p>' : '')
       + (pending ? '<p class="quiet">' + pending + (pending === 1 ? ' device entering a name' : ' devices entering names') + '</p>' : '')
       + '<a class="join-link" href="' + escape(link.href) + '" target="_blank" rel="noopener">Open or copy the join link</a>'
-      + '<p class="quiet">' + escape(connectionStatus) + '</p></div><div id="qr" class="qr" aria-label="Room QR code"></div></section>';
+      + '<p class="quiet">' + escape(relayRoom ? relayStatus : connectionStatus === 'Room ready' && directOnly ? 'Room ready · Direct connection' : connectionStatus) + '</p></div><div id="qr" class="qr" aria-label="Room QR code"></div></section>';
     if (window.QRCode) new window.QRCode(document.querySelector('#qr'), { text: link.href, width: 280, height: 280, correctLevel: window.QRCode.CorrectLevel.M });
     return;
   }
@@ -665,7 +736,7 @@ window.addEventListener('storage', event => {
     if (command?.id === room.id) act(command.action, command.payload);
   }
 });
-window.addEventListener('online', queueReconnect);
+window.addEventListener('online', () => { relay?.pump(); if (!relayStudent) queueReconnect(); });
 setInterval(updateClock, 250);
 if (join) startTransport();
 else if (!dashboard) {
