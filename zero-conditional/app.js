@@ -25,7 +25,9 @@ let room = read(stateKey, null);
 let student = read(playerKey, { id: uid(), name: '', drafts: ['', ''], answer: null, pending: false });
 let snapshot, peer, hostConnection;
 let connectionStatus = 'Connecting…';
-let reconnectTimer;
+let reconnectTimer, registrationTimer;
+let admitted = false;
+const pendingJoins = new Set();
 const clients = new Map();
 
 function headings(label, title, description = '') {
@@ -52,25 +54,38 @@ function startTransport() {
     render();
     return;
   }
-  peer = join ? new window.Peer() : new window.Peer(room.id);
+  const transport = join ? new window.Peer() : new window.Peer(room.id);
+  peer = transport;
   peer.on('open', () => {
+    if (transport !== peer) return;
     connectionStatus = join ? 'Finding your class…' : 'Room ready';
     if (join) connectStudent();
     render();
   });
   peer.on('disconnected', () => {
+    if (transport !== peer) return;
     connectionStatus = 'Reconnecting…';
     render();
     queueReconnect();
   });
-  peer.on('error', () => {
-    connectionStatus = 'Reconnecting… Check your internet connection.';
+  peer.on('error', error => {
+    if (transport !== peer) return;
+    if (error.type === 'unavailable-id' && !join) {
+      connectionStatus = 'This room is already open. Use the original presenter tab, or close it to let this tab reconnect.';
+    } else if (error.type === 'peer-unavailable' && join) {
+      connectionStatus = 'Room not found. Check that you scanned the QR code currently on the teacher’s screen.';
+    } else {
+      connectionStatus = 'Reconnecting… Check your internet connection.';
+    }
     render();
     queueReconnect();
   });
   if (!join) peer.on('connection', connection => {
+    pendingJoins.add(connection);
+    connection.on('open', () => { if (pendingJoins.has(connection)) render(); });
     connection.on('data', message => receiveStudent(connection, message));
     const remove = () => {
+      if (pendingJoins.delete(connection)) render();
       for (const [id, current] of clients) {
         if (current === connection) { clients.delete(id); saveRoom(); }
       }
@@ -90,6 +105,14 @@ function sendPending() {
   }
 }
 
+function announceStudent() {
+  clearTimeout(registrationTimer);
+  if (!hostConnection?.open || !student.name || admitted) return;
+  connectionStatus = 'Waiting for the teacher’s room to confirm…';
+  hostConnection.send({ action: 'hello', id: student.id, name: student.name });
+  registrationTimer = setTimeout(announceStudent, 2000);
+}
+
 function connectStudent() {
   const connection = peer.connect(join, { reliable: true });
   hostConnection = connection;
@@ -99,20 +122,25 @@ function connectStudent() {
   const down = () => {
     if (hostConnection !== connection) return;
     hostConnection = null;
+    admitted = false;
+    clearTimeout(registrationTimer);
     clearTimeout(connecting);
     connection.close();
-    connectionStatus = 'Reconnecting… Your draft is saved.';
+    if (!connectionStatus.startsWith('Room not found')) connectionStatus = 'Reconnecting… Your draft is saved.';
     render();
     queueReconnect();
   };
   connection.on('open', () => {
     clearTimeout(connecting);
-    connectionStatus = 'Connected';
-    if (student.name) connection.send({ action: 'hello', id: student.id, name: student.name });
+    connectionStatus = 'Room found. Enter your name to join.';
+    announceStudent();
     render();
   });
   connection.on('data', message => {
     if (hostConnection !== connection || message?.type !== 'state') return;
+    admitted = true;
+    clearTimeout(registrationTimer);
+    connectionStatus = 'Connected';
     snapshot = message;
     if (message.submitted) student.pending = false;
     write(playerKey, student);
@@ -128,6 +156,7 @@ function receiveStudent(connection, data) {
   if (data.action === 'hello' && typeof data.id === 'string' && /^[a-f0-9]{18}$/.test(data.id)) {
     const name = typeof data.name === 'string' ? data.name.trim().slice(0, 60) : '';
     if (!name) return;
+    pendingJoins.delete(connection);
     const previous = clients.get(data.id);
     if (previous && previous !== connection) previous.close();
     clients.set(data.id, connection);
@@ -267,6 +296,7 @@ function act(action, payload) {
     clearTimeout(reconnectTimer);
     peer?.destroy();
     clients.clear();
+    pendingJoins.clear();
     room = freshRoom();
     if (action === 'restart') {
       room.stage = 'mode';
@@ -316,8 +346,13 @@ function projection() {
   if (view.stage === 'lobby') {
     const link = new URL(url.pathname, url.origin);
     link.searchParams.set('join', room.id);
+    const pending = [...pendingJoins].filter(connection => connection.open).length;
+    const roster = [...clients.keys()].map(id => escape(room.players[id].name)).join(' · ');
     app.innerHTML = '<section class="board join-board"><div>' + headings('Class challenge', 'Scan to join.', 'Enter your name on your phone. Use the same page for the exit ticket.')
-      + '<p class="count">' + connected() + ' connected</p><a class="join-link" href="' + escape(link.href) + '" target="_blank" rel="noopener">Open or copy the join link</a>'
+      + '<p class="count">' + connected() + ' connected</p>'
+      + (roster ? '<p class="lobby-roster">' + roster + '</p>' : '')
+      + (pending ? '<p class="quiet">' + pending + (pending === 1 ? ' device entering a name' : ' devices entering names') + '</p>' : '')
+      + '<a class="join-link" href="' + escape(link.href) + '" target="_blank" rel="noopener">Open or copy the join link</a>'
       + '<p class="quiet">' + escape(connectionStatus) + '</p></div><div id="qr" class="qr" aria-label="Room QR code"></div></section>';
     if (window.QRCode) new window.QRCode(document.querySelector('#qr'), { text: link.href, width: 280, height: 280, correctLevel: window.QRCode.CorrectLevel.M });
     return;
@@ -380,7 +415,7 @@ function answerFeedback(state) {
 
 function studentView() {
   // Preserve the open form and focus while reconnecting or receiving duplicate state.
-  const nextView = !student.name ? 'join' : snapshot?.stage || 'waiting';
+  const nextView = !student.name ? 'join' : admitted ? snapshot.stage : 'waiting';
   const signature = JSON.stringify([nextView, snapshot?.round, snapshot?.choice, snapshot?.submitted, snapshot?.correctCount, snapshot?.paused, student.answer, student.pending]);
   const status = document.querySelector('#connection');
   if (status && signature === app.dataset.view) {
@@ -407,6 +442,8 @@ function studentView() {
       + '<form id="rules"><label>Name<input readonly value="' + escape(student.name) + '"></label>'
       + student.drafts.map((value, i) => '<label>Rule ' + (i + 1) + '<textarea data-draft="' + i + '" required maxlength="280" rows="3">' + escape(value) + '</textarea></label>').join('')
       + '<button class="primary"' + (student.pending ? ' disabled' : '') + '>' + (student.pending ? 'Sending…' : 'Send both rules') + '</button></form>';
+  } else if (nextView === 'waiting') {
+    content = headings('Joining class', 'Waiting for confirmation', 'Keep this page open until your name appears on the teacher’s screen.');
   } else content = headings('You’re in', 'Hi, ' + escape(student.name) + '.', 'Keep this page open. The first question will appear here.');
   app.innerHTML = '<section class="phone"><p id="connection" role="status">' + escape(connectionStatus) + '</p>' + content + '</section>';
   if (snapshot?.paused && nextView === 'question' && snapshot.choice == null) {
@@ -590,7 +627,7 @@ app.addEventListener('submit', event => {
     student.name = String(values.get('name')).trim();
     if (!student.name) return;
     write(playerKey, student);
-    if (hostConnection?.open) hostConnection.send({ action: 'hello', id: student.id, name: student.name });
+    announceStudent();
     render();
   }
   if (event.target.id === 'rules' && student.drafts.every(text => text.trim())) {
