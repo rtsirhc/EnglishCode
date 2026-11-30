@@ -153,7 +153,7 @@ function receiveStudent(connection, data) {
 
 function playerState(id) {
   const player = room.players[id];
-  const message = { type: 'state', stage: room.stage, round: room.round, deadline: room.deadline,
+  const message = { type: 'state', stage: room.stage, round: room.round, deadline: room.deadline, paused: room.cursor != null,
     correctCount: quizScore(player), total: room.shown.length, submitted: Boolean(player.rules), choice: player.answers[room.round] ?? null };
   if (room.stage === 'question' || room.stage === 'review') {
     const [prompt, options, correct, feedback] = questions[room.round];
@@ -174,23 +174,59 @@ function saveRoom() {
 function nextRound() {
   room.round += 1;
   room.stage = 'question';
-  room.deadline = Date.now() + 25000;
+  room.deadline = room.oral ? 0 : Date.now() + 25000;
   room.shown.push(room.round);
 }
 
+function frame() {
+  return { stage: room.stage, slide: room.slide, round: room.round, oral: !!room.oral };
+}
 function act(action, payload) {
+  if (room.stage === 'lobby' && room.history?.[room.cursor]?.stage === 'mode' && ['devices','oral'].includes(action)) {
+    room.history.length = room.cursor;
+    room.cursor = null;
+    room.stage = 'mode';
+  }
+  const before = frame();
+  room.history ||= [];
+  if (action === 'back' || (action === 'next' && room.cursor != null)) {
+    const current = room.cursor ?? room.history.length;
+    const target = current + (action === 'back' ? -1 : 1);
+    if (target < 0) return;
+    if (room.cursor == null && room.deadline) {
+      room.remaining = Math.max(1, room.deadline - Date.now());
+      room.deadline = 0;
+    }
+    room.cursor = target < room.history.length ? target : null;
+    if (room.cursor == null && room.remaining) {
+      room.deadline = Date.now() + room.remaining;
+      delete room.remaining;
+    }
+    saveRoom();
+    return;
+  }
+  if (room.cursor != null && !['grade','manual','reset'].includes(action)) return;
+  if (room.stage === 'mode' && ['devices','oral'].includes(action)) {
+    room.oral = action === 'oral';
+    if (room.oral) nextRound();
+    else room.stage = 'lobby';
+  }
+  if (action === 'vote' && room.oral && room.stage === 'question' && Number.isInteger(payload) && payload >= 0 && payload < 4) {
+    room.votes ||= {};
+    room.votes[room.round] = payload;
+  }
   if (action === 'next') {
     if (room.stage === 'lesson') {
       if (room.slide < slides.length - 1) room.slide += 1;
-      else room.stage = 'lobby';
+      else room.stage = 'mode';
     } else if (room.stage === 'lobby' || (room.stage === 'review' && room.round < questions.length - 1 && Date.now() >= room.deadline)) nextRound();
     else if (room.stage === 'question') {
       room.stage = 'review';
       room.deadline = Date.now() + 18000;
     }
   }
-  if (action === 'back' && room.stage === 'lesson') room.slide = Math.max(0, room.slide - 1);
-  if (action === 'lobby' && room.stage === 'lesson') room.stage = 'lobby';
+
+  if (action === 'lobby' && room.stage === 'lesson') room.stage = 'mode';
   if (action === 'write' && (room.stage === 'lobby' || (room.stage === 'review' && Date.now() >= room.deadline))) {
     room.stage = 'write';
     room.deadline = 0;
@@ -208,6 +244,7 @@ function act(action, payload) {
     room = freshRoom();
     startTransport();
   }
+  if (action !== 'reset' && (before.stage !== room.stage || before.slide !== room.slide || before.round !== room.round)) room.history.push(before);
   saveRoom();
 }
 
@@ -216,10 +253,10 @@ function sendAction(action, payload) {
   else act(action, payload);
 }
 
-const counts = () => {
-  const totals = questions[room.round][1].map(() => 0);
+const counts = (round = room.round) => {
+  const totals = questions[round][1].map(() => 0);
   for (const player of Object.values(room.players)) {
-    const choice = player.answers[room.round];
+    const choice = player.answers[round];
     if (choice !== undefined) totals[choice] += 1;
   }
   return totals;
@@ -228,16 +265,22 @@ const connected = () => clients.size;
 const answerCount = () => counts().reduce((sum, n) => sum + n, 0);
 
 function projection() {
-  if (room.stage === 'lesson') {
-    const [label, title, body] = slides[room.slide];
-    const displayKey = 'slide:' + room.slide;
+  const view = room.history?.[room.cursor] || room;
+  if (view.stage === 'mode') {
+    app.dataset.projected = '';
+    app.innerHTML = '<section class="board quiz"><p class="eyebrow">Class challenge</p><h1>How will we play?</h1><ol class="options modes"><li><b>1</b><span>On your device<br><small>Scan, choose, and send two rules.</small></span></li><li><b>2</b><span>Out loud<br><small>Say a letter, explain it, then speak two rules.</small></span></li></ol></section>';
+    return;
+  }
+  if (view.stage === 'lesson') {
+    const [label, title, body] = slides[view.slide];
+    const displayKey = 'slide:' + view.slide;
     if (app.dataset.projected === displayKey) return;
     app.dataset.projected = displayKey;
-    app.innerHTML = '<section class="board chalk">' + headings(label, title) + body + '<div class="folio">' + (room.slide + 1) + ' / ' + slides.length + '</div></section>';
+    app.innerHTML = '<section class="board chalk">' + headings(label, title) + body + '<div class="folio">' + (view.slide + 1) + ' / ' + slides.length + '</div></section>';
     return;
   }
   app.dataset.projected = '';
-  if (room.stage === 'lobby') {
+  if (view.stage === 'lobby') {
     const link = new URL(url.pathname, url.origin);
     link.searchParams.set('join', room.id);
     app.innerHTML = '<section class="board join-board"><div>' + headings('Class challenge', 'Scan to join.', 'Enter your name on your phone. Use the same page for the exit ticket.')
@@ -246,15 +289,20 @@ function projection() {
     if (window.QRCode) new window.QRCode(document.querySelector('#qr'), { text: link.href, width: 280, height: 280, correctLevel: window.QRCode.CorrectLevel.M });
     return;
   }
-  if (room.stage === 'question' || room.stage === 'review') {
-    const [prompt, answers, correct, feedback] = questions[room.round];
-    const review = room.stage === 'review';
-    const totals = counts();
-    const choices = answers.map((answer, i) => '<li class="' + (review && i === correct ? 'correct' : '') + '"><b>' + option(i) + '</b><span>' + answer +
-      '</span>' + (review ? '<strong>' + totals[i] + '</strong>' : '') + '</li>').join('');
-    app.innerHTML = '<section class="board quiz">' + headings(review ? 'Review · ' + (room.round + 1) : 'Question ' + (room.round + 1), prompt)
-      + '<ol class="options">' + choices + '</ol>' + (review ? '<p class="explain">' + feedback + '</p><p class="quiet">' + totals[correct] + ' of ' + answerCount() + ' answers correct · <span data-clock></span></p>'
-      : '<p class="quiet">' + answerCount() + ' answered · <span data-clock></span></p>') + '</section>';
+  if (view.stage === 'question' || view.stage === 'review') {
+    const [prompt, answers, correct, feedback] = questions[view.round];
+    const review = view.stage === 'review';
+    const totals = counts(view.round);
+    const choices = answers.map((answer, i) => '<li class="' + (review && i === correct ? 'correct' : '') + (view.oral && room.votes?.[view.round] === i ? ' picked' : '') + '"><b>' + option(i) + '</b><span>' + answer +
+      '</span>' + (review ? (i === correct ? '<strong>✓</strong>' : '') + (view.oral ? '' : '<small>' + totals[i] + '</small>') : '') + '</li>').join('');
+    app.innerHTML = '<section class="board quiz">' + headings(review ? 'Review · ' + (view.round + 1) : 'Question ' + (view.round + 1), prompt)
+      + '<ol class="options">' + choices + '</ol>' + (review ? '<p class="explain">' + feedback + '</p><p class="quiet">' + (view.oral ? 'Explain why this answer works.' : totals[correct] + ' of ' + totals.reduce((a,b)=>a+b,0) + ' answers correct') + ' · <span data-clock></span></p>'
+      : '<p class="quiet">' + (view.oral ? 'Say A, B, C or D. Give one reason.' : totals.reduce((a,b)=>a+b,0) + ' answered · <span data-clock></span>') + '</p>') + '</section>';
+    return;
+  }
+  if (view.oral) {
+    const score = room.shown.filter(i => room.votes?.[i] === questions[i][2]).length;
+    app.innerHTML = '<section class="board chalk">' + headings('Spoken exit ticket', 'Say two rules.', 'Choose one device, game or habit. Take a moment to think, then say your name and both rules aloud.') + '<p class="sentence"><span class="condition">If or when + present simple,</span> <span class="result">present simple.</span></p><p>Class quiz score · ' + score + '/' + room.shown.length + '</p></section>';
     return;
   }
   const topScore = Math.max(0, ...Object.values(room.players).map(quizScore));
@@ -268,7 +316,7 @@ function projection() {
 function studentView() {
   // Preserve the open form and focus while reconnecting or receiving duplicate state.
   const nextView = !student.name ? 'join' : snapshot?.stage || 'waiting';
-  const signature = JSON.stringify([nextView, snapshot?.round, snapshot?.choice, snapshot?.submitted, snapshot?.correctCount, student.answer, student.pending]);
+  const signature = JSON.stringify([nextView, snapshot?.round, snapshot?.choice, snapshot?.submitted, snapshot?.correctCount, snapshot?.paused, student.answer, student.pending]);
   const status = document.querySelector('#connection');
   if (status && signature === app.dataset.view) {
     status.textContent = connectionStatus;
@@ -297,6 +345,10 @@ function studentView() {
       + '<button class="primary"' + (student.pending ? ' disabled' : '') + '>' + (student.pending ? 'Sending…' : 'Send both rules') + '</button></form>';
   } else content = headings('You’re in', 'Hi, ' + escape(student.name) + '.', 'Keep this page open. The first question will appear here.');
   app.innerHTML = '<section class="phone"><p id="connection" role="status">' + escape(connectionStatus) + '</p>' + content + '</section>';
+  if (snapshot?.paused && nextView === 'question') {
+    app.querySelectorAll('[data-choice]').forEach(button => { button.disabled = true; });
+    app.insertAdjacentHTML('beforeend','<p class="phone">Question paused while the class looks back.</p>');
+  }
   updateClock();
 }
 
@@ -305,9 +357,10 @@ function teacherView() {
     app.innerHTML = '<section class="desk">' + headings('Teacher dashboard', 'Open the lesson first.') + '<a href="./index.html">Open projection</a></section>';
     return;
   }
+  const lookingBack = room.cursor != null;
   const active = room.stage === 'question' || room.stage === 'review';
   const lastReview = room.stage === 'review' && room.round + 1 === questions.length;
-  const nextLabel = { lesson: 'Next slide', lobby: 'Start quiz', question: 'Reveal answer', review: 'Next question', write: 'Exit ticket open' }[room.stage];
+  const nextLabel = lookingBack ? 'Forward' : { mode: 'Choose a mode', lesson: 'Next slide', lobby: 'Start quiz', question: 'Reveal answer', review: 'Next question', write: 'Exit ticket open' }[room.stage];
   const criteria = ['Verb forms', 'Condition and result', 'Repeatability'];
   const gradeOptions = [[0, 1, 2, 3, 4], [0, .5, 1, 1.5, 2, 3], [0, .5, 1, 1.5, 2, 3]];
   const rows = Object.entries(room.players).map(([id, player]) => {
@@ -322,9 +375,11 @@ function teacherView() {
   }).join('');
   const manual = document.querySelector('#manual');
   app.innerHTML = '<section class="desk">' + headings('Teacher dashboard', 'Zero Conditional Lab')
-    + '<div class="controls"><button data-action="back"' + (room.stage === 'lesson' ? '' : ' disabled') + '>Previous</button>'
-    + '<button data-action="next" class="primary"' + ((lastReview || room.stage === 'write') ? ' disabled' : '') + (room.stage === 'review' && !lastReview ? ' data-hold disabled' : '') + '>'
-    + nextLabel + '</button><button data-action="lobby"' + (room.stage === 'lesson' ? '' : ' disabled') + '>Show join code</button>'
+    + '<div class="controls"><button data-action="back"' + ((room.cursor ?? room.history?.length ?? 0) > 0 ? '' : ' disabled') + '>Previous</button>'
+    + '<button data-action="next" class="primary"' + (!lookingBack && (lastReview || ['mode','write'].includes(room.stage)) ? ' disabled' : '') + (!lookingBack && room.stage === 'review' && !lastReview ? ' data-hold disabled' : '') + '>'
+    + nextLabel + '</button><button data-action="lobby"' + (room.stage === 'lesson' ? '' : ' disabled') + '>Choose quiz mode</button>'
+    + ((room.stage === 'mode' && !lookingBack || room.stage === 'lobby' && room.history?.[room.cursor]?.stage === 'mode') ? '<button data-action="devices">Play with devices</button><button data-action="oral">Play out loud</button>' : '')
+    + (room.oral && room.stage === 'question' && !lookingBack ? ['A','B','C','D'].map((l,i)=>'<button data-vote="'+i+'">Record '+l+'</button>').join('') : '')
     + '<button data-action="write" ' + (room.stage === 'review' ? 'data-hold' : '') + (['review', 'lobby'].includes(room.stage) ? '' : ' disabled') + '>Open exit ticket</button>'
     + '<button data-action="csv">Download CSV</button><button data-action="reset">New class</button></div>'
     + '<p class="quiet">' + Object.keys(room.players).length + ' joined · ' + room.shown.length + '/20 questions shown'
@@ -333,7 +388,7 @@ function teacherView() {
     + '<p><b>0–10 minutes.</b> Read the goal and rubric. Ask students to predict the paint color and name both verb tenses. Have someone move the condition and explain the comma. On the second ticket scan, ask what changed before revealing the stamp.</p>'
     + '<p><b>10–20 minutes.</b> Share the join link in Teams. Use around 8 questions. Invite one student per round to explain an option and leave the correction visible for at least 18 seconds.</p>'
     + '<p><b>20–30 minutes.</b> Open the exit ticket. Give students time to write independently. Invite two students by name, including someone who has not spoken, and let them share in chat or aloud. Score one sample and have the class revise before submitting.</p>'
-    + '<p>On the board, arrows or Space advance, T opens this dashboard, Q shows the QR code, E opens the exit ticket after feedback, and F toggles full screen. If someone cannot join, use Teams chat for answers and record their exit ticket here.</p></details>'
+    + '<p>On the board, arrows or Space advance, T opens this dashboard, Q opens the mode choice. Press 1 for devices or 2 for spoken play. In spoken play, A–D records the class answer and the right arrow reveals feedback, E opens the exit ticket after feedback, and F toggles full screen. If someone cannot join, use Teams chat for answers and record their exit ticket here.</p></details>'
     + '<details><summary>Scoring guide</summary><p><b>Verb forms /4.</b> One point for each correct target verb: condition and result in both rules.</p>'
     + '<p><b>Condition and result /3.</b> Per rule, give 1.5 for two clear clauses linked with if or when, 0.5 for an incomplete link, or 0 for missing evidence.</p>'
     + '<p><b>Repeatability /3.</b> Per rule, give 1.5 for a clear recurring result, 0.5 if one detail is missing, or 0 for a single event or missing evidence.</p>'
@@ -342,7 +397,7 @@ function teacherView() {
     + (rows || '<tr><td colspan="7">Student answers will appear here.</td></tr>') + '</tbody></table></div><div id="manual-slot"></div></section>';
   const slot = document.querySelector('#manual-slot');
   if (manual) slot.append(manual);
-  else slot.innerHTML = '<details id="manual"><summary>Record a paper or chat submission</summary><form id="manual-form">'
+  else slot.innerHTML = '<details id="manual"><summary>Record a spoken, paper or chat submission</summary><form id="manual-form">'
     + '<label>Name<input name="name" required maxlength="60"></label><label>First rule<textarea name="first" required maxlength="280"></textarea></label>'
     + '<label>Second rule<textarea name="second" required maxlength="280"></textarea></label><button class="primary">Add submission</button></form></details>';
 }
@@ -356,7 +411,7 @@ function render() {
 
 function updateClock() {
   const current = join ? snapshot : room;
-  if (!current?.deadline) return;
+  if (!current?.deadline || (!join && room.cursor != null)) return;
   const left = Math.max(0, Math.ceil((current.deadline - Date.now()) / 1000));
   document.querySelectorAll('[data-clock]').forEach(el => {
     el.textContent = current.stage === 'review' ? (left ? 'Read and discuss · ' + left + 's' : 'Ready to continue') : left + 's';
@@ -395,7 +450,9 @@ function openTeacher() {
 }
 
 document.addEventListener('keydown', event => {
-  if (join || dashboard || event.repeat || event.ctrlKey || event.metaKey || event.altKey || ['A', 'BUTTON'].includes(event.target.tagName)) return;
+  if (join || dashboard || event.repeat || event.ctrlKey || event.metaKey || event.altKey || (['A', 'BUTTON'].includes(event.target.tagName) && ['Enter',' '].includes(event.key))) return;
+  if (['1','2'].includes(event.key)) act(event.key === '1' ? 'devices' : 'oral');
+  if (room.oral && room.stage === 'question' && /^[a-d]$/i.test(event.key)) act('vote', event.key.toUpperCase().charCodeAt(0)-65);
   if (['ArrowRight', 'PageDown', ' '].includes(event.key)) { event.preventDefault(); act('next'); }
   if (['ArrowLeft', 'PageUp'].includes(event.key)) { event.preventDefault(); act('back'); }
   if (event.key.toLowerCase() === 't') openTeacher();
@@ -416,6 +473,7 @@ app.addEventListener('click', event => {
     sendPending();
     render();
   }
+  if (dashboard && button.hasAttribute('data-vote')) sendAction('vote', Number(button.dataset.vote));
   const action = button.dataset.action;
   if (!action || !dashboard) return;
   if (action === 'csv') downloadCsv();
@@ -472,6 +530,18 @@ setInterval(updateClock, 250);
 if (join) startTransport();
 else if (!dashboard) {
   room ||= freshRoom();
+  if (!room.history) {
+    // Restore navigation for classes saved with the previous version.
+    room.history = Array.from({length:room.slide}, (_,slide) => ({stage:'lesson',slide,round:-1}));
+    if (room.stage !== 'lesson') {
+      room.history.push({stage:'lesson',slide:room.slide,round:-1}, {stage:'mode'});
+      if (room.stage !== 'lobby') room.history.push({stage:'lobby'});
+      for (const round of room.shown) {
+        if (round < room.round || room.stage !== 'question') room.history.push({stage:'question',round});
+        if (round < room.round || room.stage === 'write') room.history.push({stage:'review',round});
+      }
+    }
+  }
   saveRoom();
   startTransport();
 }
