@@ -158,7 +158,7 @@ function playerState(id) {
   if (room.stage === 'question' || room.stage === 'review') {
     const [prompt, options, correct, feedback] = questions[room.round];
     Object.assign(message, { prompt, options });
-    if (room.stage === 'review') Object.assign(message, { correct, feedback });
+    if (room.stage === 'review' || message.choice !== null) Object.assign(message, { correct, feedback });
   }
   return message;
 }
@@ -365,6 +365,19 @@ function projection() {
     + '<p class="count">' + Object.values(room.players).filter(p => p.rules).length + ' submitted</p>' + recap + '</section>';
 }
 
+function answerFeedback(state) {
+  const missed = state.choice == null;
+  const right = state.choice === state.correct;
+  const title = missed ? 'No answer submitted' : right ? 'Correct answer' : 'Incorrect answer';
+  const answerLine = (label, i) => '<div><dt>' + label + '</dt><dd>' + option(i) + ' · ' + escape(state.options[i]) + '</dd></div>';
+  return '<article class="answer-feedback ' + (missed ? 'missed' : right ? 'right' : 'wrong') + '" aria-live="polite">'
+    + '<p class="eyebrow">Question ' + (state.round + 1) + '</p><h1>' + title + '</h1>'
+    + '<p class="feedback-prompt">' + escape(state.prompt) + '</p><dl>'
+    + (!missed && !right ? answerLine('Your answer', state.choice) : '')
+    + answerLine(right ? 'Your answer' : 'Correct answer', state.correct)
+    + '<div><dt>Why?</dt><dd>' + escape(state.feedback) + '</dd></div></dl></article>';
+}
+
 function studentView() {
   // Preserve the open form and focus while reconnecting or receiving duplicate state.
   const nextView = !student.name ? 'join' : snapshot?.stage || 'waiting';
@@ -378,16 +391,13 @@ function studentView() {
   let content;
   if (!student.name) {
     content = headings('Zero Conditional Lab', 'Join the class.') + '<form id="enroll"><label>Your name<input name="name" maxlength="60" required autocomplete="nickname"></label><button class="primary">Join</button></form>';
+  } else if (nextView === 'review' || (nextView === 'question' && snapshot.choice != null && Number.isInteger(snapshot.correct))) {
+    content = answerFeedback(snapshot);
   } else if (nextView === 'question') {
     const selected = snapshot.choice ?? (student.answer?.round === snapshot.round ? student.answer.choice : undefined);
     content = headings('Question ' + (snapshot.round + 1), snapshot.prompt) + '<div class="student-options">' + snapshot.options.map((answer, i) =>
       '<button data-choice="' + i + '" ' + (selected !== undefined ? 'disabled' : '') + ' class="' + (i === selected ? 'chosen' : '') + '"><b>' + option(i) + '</b> ' + answer + '</button>').join('')
       + '</div><p class="quiet" data-clock></p><p>' + (snapshot.choice != null ? 'Answer received.' : selected !== undefined ? 'Sending answer…' : 'Choose one answer.') + '</p>';
-  } else if (nextView === 'review') {
-    const outcome = snapshot.choice == null ? 'Time’s up.' : snapshot.choice === snapshot.correct ? 'Correct.' : 'Let’s review.';
-    content = headings('Question ' + (snapshot.round + 1), outcome) + '<div class="explain">' + (snapshot.choice != null && snapshot.choice !== snapshot.correct ?
-      '<p>Your answer · ' + escape(snapshot.options[snapshot.choice]) + '</p>' : '') + '<p><strong>' + escape(snapshot.options[snapshot.correct]) + '</strong></p><p>' +
-      escape(snapshot.feedback) + '</p></div><p class="quiet">' + snapshot.correctCount + '/' + snapshot.total + ' correct · Wait for the next question.</p>';
   } else if (nextView === 'podium') {
     content = headings('Quiz complete', 'Your score · ' + snapshot.correctCount + '/' + snapshot.total, 'Look at the podium. Your exit ticket opens next.');
   } else if (nextView === 'write') {
@@ -399,13 +409,36 @@ function studentView() {
       + '<button class="primary"' + (student.pending ? ' disabled' : '') + '>' + (student.pending ? 'Sending…' : 'Send both rules') + '</button></form>';
   } else content = headings('You’re in', 'Hi, ' + escape(student.name) + '.', 'Keep this page open. The first question will appear here.');
   app.innerHTML = '<section class="phone"><p id="connection" role="status">' + escape(connectionStatus) + '</p>' + content + '</section>';
-  if (snapshot?.paused && nextView === 'question') {
+  if (snapshot?.paused && nextView === 'question' && snapshot.choice == null) {
     app.querySelectorAll('[data-choice]').forEach(button => { button.disabled = true; });
     app.insertAdjacentHTML('beforeend','<p class="phone">Question paused while the class looks back.</p>');
   }
   updateClock();
 }
 
+const writingCriteria = [
+  {
+    name: 'Present-simple verbs',
+    prompt: 'Check the verb in each condition and each result. Count one point for each correct form across the two rules.',
+    levels: [[0, 'No correct verbs'], [1, 'One correct verb'], [2, 'Two correct verbs'], [3, 'Three correct verbs'], [4, 'All four verbs correct']]
+  },
+  {
+    name: 'Condition and result',
+    prompt: 'A complete rule links a condition to a result with if or when. A partial rule has a recognizable link but an incomplete clause.',
+    levels: [[0, 'Neither rule shows a link'], [0.5, 'One partial link'], [1, 'Two partial links'], [1.5, 'One complete link'], [2, 'One complete and one partial link'], [3, 'Two complete links']]
+  },
+  {
+    name: 'Meaning of each rule',
+    prompt: 'Does the same condition regularly lead to this result? Count a partial rule when a recurring pattern is suggested but unclear.',
+    levels: [[0, 'Neither describes a recurring result'], [0.5, 'One unclear pattern'], [1, 'Two unclear patterns'], [1.5, 'One clear pattern'], [2, 'One clear and one unclear pattern'], [3, 'Two clear patterns']]
+  }
+];
+
+function criterionHeader({ name, prompt, levels }) {
+  return '<th scope="col"><details class="column-guide"><summary>' + name + ' /' + levels[levels.length-1][0]
+    + '</summary><p>' + prompt + '</p><dl>' + levels.map(([value, label]) => '<dt>' + value + '</dt><dd>' + label + '</dd>').join('')
+    + '</dl></details></th>';
+}
 function teacherView(resultsOnly = false) {
   if (!room) {
     app.innerHTML = '<section class="desk">' + headings('Teacher dashboard', 'Open the lesson first.') + '<a href="./index.html">Open projection</a></section>';
@@ -415,21 +448,21 @@ function teacherView(resultsOnly = false) {
   const active = room.stage === 'question' && !room.oral && !lookingBack;
   const lastReview = room.stage === 'review' && room.round + 1 === questions.length;
   const nextLabel = lookingBack ? 'Forward' : { mode: 'Choose a mode', lesson: 'Next slide', lobby: 'Start quiz', question: 'Reveal answer', review: lastReview ? 'Show podium' : 'Next question', podium: 'Open exit ticket', write: 'View gradebook', results: 'Gradebook open' }[room.stage];
-  const criteria = ['Verb forms', 'Condition and result', 'Repeatability'];
-  const gradeOptions = [[0, 1, 2, 3, 4], [0, .5, 1, 1.5, 2, 3], [0, .5, 1, 1.5, 2, 3]];
   const rows = Object.entries(room.players).map(([id, player]) => {
     const quiz = recordedScore(player);
-    const selects = criteria.map((name, i) => '<td><select aria-label="' + name + ' for ' + escape(player.name) + '" data-player="' + id + '" data-grade="' + i
-      + '"' + (!player.rules ? ' disabled' : '') + '><option value="">—</option>' + gradeOptions[i].map(value => '<option value="' + value + '"'
-      + (String(value) === player.grades[i] ? ' selected' : '') + '>' + value + '</option>').join('') + '</select></td>').join('');
+    const selects = writingCriteria.map(({name, levels}, i) => '<td><label class="score-select"><span aria-hidden="true">' + (player.grades[i] === '' ? 'Score' : escape(player.grades[i])) + ' ▾</span>'
+      + '<select aria-label="' + name + ' for ' + escape(player.name) + '" data-player="' + id + '" data-grade="' + i + '"'
+      + (!player.rules ? ' disabled' : '') + '><option value="">Choose a score</option>' + levels.map(([value, label]) => '<option value="' + value + '"'
+      + (String(value) === String(player.grades[i]) ? ' selected' : '') + '>' + value + ' · ' + label + '</option>').join('') + '</select></label></td>').join('');
     const { writing, final } = marks(player);
     return '<tr><th scope="row">' + escape(player.name) + '</th><td>' + (quiz === null ? '—' : quiz + '/' + room.shown.length) + '</td>'
       + [0,1].map(i => '<td>' + (player.rules ? escape(player.rules[i]) : 'Awaiting rule') + '</td>').join('')
       + selects + '<td>' + (writing ?? '—') + '</td><td><strong>' + (final === null ? '—' : final+'/10') + '</strong></td></tr>';
   }).join('');
+  const openGuides = [...app.querySelectorAll('.column-guide')].map(guide => guide.open);
   const manual = document.querySelector('#manual');
-  app.innerHTML = '<section class="desk">' + (resultsOnly ? headings('Assessment', 'Class gradebook') : headings('Teacher dashboard', 'Zero Conditional Lab'))
-    + (resultsOnly ? '<div class="controls"><button data-action="back">Previous</button><button data-action="csv">Download CSV</button></div>' : (
+  app.innerHTML = '<section class="desk' + (resultsOnly ? ' gradebook' : '') + '">' + (resultsOnly ? '' : headings('Teacher dashboard', 'Zero Conditional Lab'))
+    + (resultsOnly ? '' : (
     '<div class="controls"><button data-action="back"' + ((room.cursor ?? room.history?.length ?? 0) > 0 ? '' : ' disabled') + '>Previous</button>'
     + '<button data-action="next" class="primary"' + (!lookingBack && ['mode','results'].includes(room.stage) ? ' disabled' : '') + '>'
     + nextLabel + '</button><button data-action="lobby"' + (room.stage === 'lesson' ? '' : ' disabled') + '>Choose quiz mode</button>'
@@ -444,20 +477,21 @@ function teacherView(resultsOnly = false) {
     + '<p><b>10–20 minutes.</b> Share the join link in Teams. Use around 8 questions. Invite one student per round to explain an option and advance when the class is ready.</p>'
     + '<p><b>20–30 minutes.</b> Open the exit ticket. Give students time to write independently. Invite two students by name, including someone who has not spoken, and let them share in chat or aloud. Score one sample and have the class revise before submitting.</p>'
     + '<p>On the board, arrows or Space advance, T opens this dashboard, Q opens the mode choice. Press 1 for devices or 2 for spoken play. In spoken play, A–D records the class answer and the right arrow reveals feedback, E ends the quiz and shows the podium. Advance once for the exit ticket and again for the gradebook, and F toggles full screen. If someone cannot join, use Teams chat for answers and record their exit ticket here.</p></details>'))
-    + '<p class="grade-weight"><strong>Quiz 40% · Two rules 60%</strong> · Final grade out of 10</p>'
-    + '<details><summary>Scoring guide</summary><p><b>Verb forms /4.</b> One point for each correct target verb: condition and result in both rules.</p>'
-    + '<p><b>Condition and result /3.</b> Per rule, give 1.5 for two clear clauses linked with if or when, 0.5 for an incomplete link, or 0 for missing evidence.</p>'
-    + '<p><b>Repeatability /3.</b> Per rule, give 1.5 for a clear recurring result, 0.5 if one detail is missing, or 0 for a single event or missing evidence.</p>'
-    + '<p>Quiz points are based on the questions shown. In spoken play, the quiz score is shared by the class. If you skip every question, only the writing rubric counts.</p></details>'
-    + '<div class="table-wrap"><table><thead><tr><th>Name</th><th>Quiz</th><th>Rule 1</th><th>Rule 2</th><th>Verbs /4</th><th>Parts /3</th><th>Repeats /3</th><th>Writing /10</th><th>Final /10</th></tr></thead><tbody>'
-    + (rows || '<tr><td colspan="9">Student answers will appear here.</td></tr>') + '</tbody></table></div><div id="manual-slot"></div></section>';
+    + '<div class="table-wrap"><table class="marks-table"><caption>Class gradebook' + (resultsOnly && dashboard ? '<span class="table-actions"><button data-action="back">Previous</button><button data-action="csv">Download CSV</button></span>' : '') + '</caption><thead><tr><th scope="col">Student</th>'
+    + '<th scope="col">Quiz<small>Correct / asked · ' + (room.shown.length ? '40%' : 'skipped') + '</small></th><th scope="col">First rule</th><th scope="col">Second rule</th>'
+    + writingCriteria.map(criterionHeader).join('') + '<th scope="col">Writing /10<small>' + (room.shown.length ? '60%' : '100%') + '</small></th><th scope="col">Final /10</th></tr></thead><tbody>'
+    + (rows || '<tr><td colspan="9">No student submissions yet.</td></tr>') + '</tbody>'
+    + (resultsOnly && (room.oral || dashboard) ? '<tfoot><tr><td colspan="9" id="manual-slot"></td></tr></tfoot>' : '')
+    + '</table></div>' + (resultsOnly ? '' : '<div id="manual-slot"></div>') + '</section>';
+  app.querySelectorAll('.column-guide').forEach((guide, i) => { guide.open = !!openGuides[i]; });
   const slot = document.querySelector('#manual-slot');
+  if (!slot) return;
   if (manual && manual.dataset.session === room.id && Boolean(manual.querySelector('[name=correct]')) === Boolean(!room.oral && room.shown.length)) {
     slot.append(manual);
     const correct = manual.querySelector('[name=correct]');
     if (correct) { correct.max = room.shown.length; correct.previousSibling.textContent = 'Quiz answers correct (out of '+room.shown.length+')'; }
   }
-  else slot.innerHTML = '<details id="manual" data-session="'+room.id+'"><summary>Record a spoken, paper or chat submission</summary><form id="manual-form">'
+  else slot.innerHTML = '<details id="manual" data-session="'+room.id+'"><summary>Add a student’s rules</summary><form id="manual-form">'
     + '<label>Name<input name="name" required maxlength="60"></label>'
     + (!room.oral && room.shown.length ? '<label>Quiz answers correct (out of '+room.shown.length+')<input type="number" name="correct" required min="0" max="'+room.shown.length+'"></label>' : '')
     + '<label>First rule<textarea name="first" required maxlength="280"></textarea></label>'
@@ -466,7 +500,7 @@ function teacherView(resultsOnly = false) {
 
 function render() {
   if (join) studentView();
-  else if (dashboard) teacherView();
+  else if (dashboard) teacherView(room?.stage === 'results' && room.cursor == null);
   else projection();
   updateClock();
 }
@@ -485,7 +519,7 @@ function updateClock() {
 }
 
 function downloadCsv() {
-  const rows = [['Name', 'Quiz correct', 'Questions shown', 'Rule 1', 'Rule 2', 'Verb forms /4', 'Parts /3', 'Repeatability /3', 'Writing /10', 'Final /10']];
+  const rows = [['Name', 'Quiz correct', 'Questions shown', 'Rule 1', 'Rule 2', 'Present-simple verbs /4', 'Condition and result /3', 'Meaning of each rule /3', 'Writing /10', 'Final /10']];
   for (const player of Object.values(room.players)) {
     const { writing, final } = marks(player);
     rows.push([player.name, recordedScore(player) ?? '', room.shown.length, ...(player.rules || ['', '']), ...player.grades, writing ?? '', final ?? '']);

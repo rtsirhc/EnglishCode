@@ -230,3 +230,31 @@ details p,details form { margin-top: .6rem; }
 .table-wrap th,.table-wrap td { border-right:1px solid #324d55; }
 .table-wrap td:nth-child(3),.table-wrap td:nth-child(4) { min-width:10rem; }
 .table-wrap td:last-child { color:var(--mint); white-space:nowrap; }
+
+.answer-feedback { --verdict:#ffd995; display:grid; gap:1rem; }
+.answer-feedback.right { --verdict:#a7f3d2; }
+.answer-feedback.wrong { --verdict:#ffb6ae; }
+.answer-feedback h1 { color:var(--verdict); font-size:clamp(2rem,8vw,3.4rem); }
+.feedback-prompt { color:#e0e9e6; }
+.answer-feedback dl { margin:0; border-top:1px solid var(--line); }
+.answer-feedback dl div { padding:.85rem 0; border-bottom:1px solid #394c53; }
+.answer-feedback dt,.marks-table thead small { color:var(--muted); font-size:.8rem; font-weight:600; }
+.answer-feedback dd { margin:.25rem 0 0; line-height:1.45; }
+.gradebook { padding:clamp(.6rem,2vw,2rem); }
+.marks-table caption { text-align:left; padding:1rem; font-size:1.4rem; font-weight:700; }
+.marks-table thead small { display:block; margin-top:.25rem; }
+.marks-table th,.marks-table td { vertical-align:top; }
+.marks-table thead th { font-size:.9rem; }
+.marks-table .column-guide { padding:0; background:transparent; border:0; font-weight:400; }
+.column-guide[open] { min-width:12rem; }
+.column-guide p { font-size:.9rem; line-height:1.4; }
+.column-guide dl { display:grid; grid-template-columns:auto 1fr; gap:.3rem .5rem; }
+.column-guide dl dd { margin:0; }
+.column-guide dt { color:var(--mint); font-weight:bold; }
+.score-select { display:inline-grid; position:relative; }
+.score-select span { padding:.35rem .5rem; border:1px solid var(--line); border-radius:.35rem; white-space:nowrap; }
+.score-select select { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer; }
+.score-select:focus-within { outline:2px solid var(--mint); outline-offset:2px; }
+.score-select:has(select:disabled) { opacity:.5; }
+.table-actions { float:right; display:inline-flex; gap:.6rem; }
+.table-actions button { padding:.25rem .6rem; font-size:.85rem; }
