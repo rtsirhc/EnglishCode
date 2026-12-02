@@ -1,5 +1,6 @@
 import { read } from '../../../gallery/shared/storage.js';
 import { validatePack } from '../../../gallery/shared/content.js';
+import { DEFAULT_WORDS, uniqueWords } from '../data/words';
 import { useState, useRef, useEffect } from 'react';
 
 export default function Setup({ onSetupComplete }) {
@@ -7,7 +8,7 @@ export default function Setup({ onSetupComplete }) {
   const [count, setCount] = useState('');
   const [names, setNames] = useState([]);
   const [wordListText, setWordListText] = useState(() => {
-    try { const pack = read('pack:spelling-bee', null); return pack ? validatePack(pack, 'words').items.map(item => item.word).join('\n') : 'cat\ndog\nbook\ntree\ndesk\nbread\nwater\nfamily\nschool\nfriend'; } catch { return 'cat\ndog\nbook'; }
+    try { const pack = read('pack:spelling-bee', null); return pack ? validatePack(pack, 'words').items.map(item => item.word).join('\n') : DEFAULT_WORDS.join('\n'); } catch { return DEFAULT_WORDS.join('\n'); }
   });
   const inputRefs = useRef([]);
 
@@ -36,10 +37,7 @@ export default function Setup({ onSetupComplete }) {
   const allFilled = !duplicateNames && names.length > 0 && names.every((n) => n.trim());
 
   const handleStart = () => {
-    const wordList = wordListText
-      .split('\n')
-      .map((w) => w.trim())
-      .filter(Boolean);
+    const wordList = uniqueWords(wordListText.split('\n'));
     if (allFilled && wordList.length > 0) {
       onSetupComplete({
         students: names.map((n) => n.trim()),
@@ -127,7 +125,7 @@ export default function Setup({ onSetupComplete }) {
           autoFocus
         />
         <p className="word-count-hint">
-          {wordListText.split('\n').filter((w) => w.trim()).length} words added
+          {uniqueWords(wordListText.split('\n')).length} different words — none repeats during a game
         </p>
         <div className="setup-actions">
           <button className="back-btn" onClick={() => setStep('names')}>← Back</button>

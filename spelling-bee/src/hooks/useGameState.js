@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
+import { drawWord, uniqueWords } from '../data/words';
 
 function shuffle(arr) {
   const a = [...arr];
@@ -13,6 +14,7 @@ const INITIAL_STATE = {
   students: [],
   eliminated: [],
   wordList: [],
+  usedWords: [],      // words already given in this game
   spinQueue: [],
   currentStudent: null,
   liveText: '',
@@ -45,7 +47,7 @@ export const useGameState = (broadcastState, broadcastSpin) => {
     setState({
       ...INITIAL_STATE,
       students,
-      wordList,
+      wordList: uniqueWords(wordList),
       spinQueue: shuffle([...students]),
       phase: 'playing',
     });
@@ -78,10 +80,16 @@ export const useGameState = (broadcastState, broadcastSpin) => {
 
   const revealWord = useCallback(() => {
     setState((prev) => {
-      if (!prev.wordList.length) return prev;
-      const word = prev.wordList[Math.floor(Math.random() * prev.wordList.length)];
-      return { ...prev, currentWord: word, liveText: '' };
+      if (prev.currentWord) return prev;
+      const word = drawWord(prev.wordList, prev.usedWords);
+      if (!word) return prev;
+      return { ...prev, currentWord: word, usedWords: [...prev.usedWords, word], liveText: '' };
     });
+  }, []);
+
+  // Only on the teacher's request, once every word has been given
+  const reuseWords = useCallback(() => {
+    setState((prev) => ({ ...prev, usedWords: [] }));
   }, []);
 
   const liveUpdate = useCallback((text) => {
@@ -150,8 +158,8 @@ export const useGameState = (broadcastState, broadcastSpin) => {
     const t = word.trim();
     if (!t) return;
     setState((prev) => {
-      if (prev.wordList.includes(t)) return prev;
-      return { ...prev, wordList: [...prev.wordList, t] };
+      const wordList = uniqueWords([...prev.wordList, t]);
+      return wordList.length === prev.wordList.length ? prev : { ...prev, wordList };
     });
   }, []);
 
@@ -183,6 +191,7 @@ export const useGameState = (broadcastState, broadcastSpin) => {
       setupComplete,
       spinWheel,
       revealWord,
+      reuseWords,
       liveUpdate,
       answerCheck,
       gameNext,

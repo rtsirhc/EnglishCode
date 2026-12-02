@@ -7,6 +7,7 @@ export default function TeacherPanel({
   displayId,
   onSpin,
   onRevealWord,
+  onReuseWords,
   onLiveUpdate,
   onAnswerCheck,
   onGameNext,
@@ -99,6 +100,7 @@ export default function TeacherPanel({
   const queueLeft  = state.spinQueue?.length ?? 0;
   const canReveal  = state.phase === 'playing' && state.currentStudent && !isSpinning;
   const canCheck   = state.phase === 'playing' && state.currentWord && !isSpinning;
+  const wordsLeft  = state.wordList.length - state.usedWords.length;
   const activeCount = state.students?.length ?? 0;
 
   useEffect(() => {
@@ -106,7 +108,7 @@ export default function TeacherPanel({
     if (state.phase === 'result') controls.next = handleNext;
     else if (!isSpinning) {
       if (!state.currentStudent && activeCount) controls.confirm = handleSpin;
-      else if (canReveal && !state.currentWord) controls.confirm = handleRevealWord;
+      else if (canReveal && !state.currentWord && wordsLeft > 0) controls.confirm = handleRevealWord;
       else if (canCheck && inputText.trim()) controls.confirm = handleCheck;
     }
     return bindGameControls('spelling-bee', controls);
@@ -159,10 +161,16 @@ export default function TeacherPanel({
           <div className="section-card word-controls-card">
             <h3 className="section-title">🔤 Give the Word</h3>
 
-            {!state.currentWord && (
+            {!state.currentWord && wordsLeft > 0 && (
               <button className="reveal-word-btn" onClick={handleRevealWord}>
                 🎲 Reveal Word from List
               </button>
+            )}
+            {!state.currentWord && wordsLeft === 0 && (
+              <div role="status">
+                <p>All words have been used. Add new words below, or allow repeats.</p>
+                <button className="reveal-word-btn" onClick={onReuseWords}>♻️ Reuse all words</button>
+              </div>
             )}
             {state.currentWord && (
               <div className="word-revealed-notice">Dictate this word: <strong>{state.currentWord}</strong></div>
@@ -228,7 +236,7 @@ export default function TeacherPanel({
             />
             <button className="add-btn" type="submit">+ Add</button>
           </form>
-          <p className="vocab-count-hint">{state.wordList?.length ?? 0} words in list</p>
+          <p className="vocab-count-hint">{state.wordList.length} words in list · {wordsLeft} unused</p>
         </div>
 
         {/* Name override */}

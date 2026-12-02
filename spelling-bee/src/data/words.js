@@ -27,6 +27,29 @@ export const GRADE_6_WORDS = [
   'eggs', 'oil', 'vanilla', 'honey', 'nuts', 'sugar', 'bowl', 'plate', 'spoon', 'cup',
 ];
 
+/** Trim, drop blanks and remove duplicates ignoring case. */
+export function uniqueWords(words) {
+  const seen = new Set();
+  return words.map((w) => w.trim().replace(/\s+/g, ' ')).filter((w) => {
+    const key = w.toLowerCase();
+    if (!key || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+/** Pick a random word that has not been used in this game, or null. */
+export function drawWord(wordList, usedWords) {
+  const unused = wordList.filter((w) => !usedWords.includes(w));
+  return unused.length ? unused[Math.floor(Math.random() * unused.length)] : null;
+}
+
+/** Single-word starter list, so a whole class can play without repeats. */
+export const DEFAULT_WORDS = uniqueWords([
+  'cat', 'dog', 'book', 'tree', 'desk', 'bread', 'water', 'family', 'school', 'friend',
+  ...GRADE_5_WORDS, ...GRADE_6_WORDS,
+]).filter((w) => !w.includes(' '));
+
 /**
  * Score a word by difficulty.
  * Higher score = harder word.

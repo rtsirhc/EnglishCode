@@ -39,6 +39,7 @@ function TeacherApp() {
       displayId={displayId}
       onSpin={actions.spinWheel}
       onRevealWord={actions.revealWord}
+      onReuseWords={actions.reuseWords}
       onLiveUpdate={actions.liveUpdate}
       onAnswerCheck={actions.answerCheck}
       onGameNext={actions.gameNext}
