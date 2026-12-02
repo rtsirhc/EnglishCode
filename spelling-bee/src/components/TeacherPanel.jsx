@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { bindGameControls } from '../../../gallery/shared/runtime.js';
 import NameWheel from './NameWheel';
+import { LEVEL_NAMES, levelForRound } from '../data/words';
 
 export default function TeacherPanel({
   state,
@@ -8,6 +9,9 @@ export default function TeacherPanel({
   onSpin,
   onRevealWord,
   onReuseWords,
+  onChangeWord,
+  onChooseWord,
+  onRemoveWord,
   onLiveUpdate,
   onAnswerCheck,
   onGameNext,
@@ -17,6 +21,7 @@ export default function TeacherPanel({
   onReset,
 }) {
   const [inputText, setInputText]     = useState('');
+  const [bankView, setBankView]       = useState(0);
   const [vocabInput, setVocabInput]   = useState('');
   const [addNameInput, setAddNameInput] = useState('');
   const [spinTrigger, setSpinTrigger] = useState(0);
@@ -46,6 +51,14 @@ export default function TeacherPanel({
       setTimeout(() => answerRef.current?.focus(), 100);
     }
   }, [state.currentWord, state.phase]);
+
+  // A new word always starts with an empty attempt
+  useEffect(() => { setInputText(''); }, [state.currentWord]);
+
+  // Follow the current level when the round advances
+  useEffect(() => {
+    setBankView(levelForRound(state.round, state.banks));
+  }, [state.round]);
 
   const handleSpinEnd = useCallback(() => setIsSpinning(false), []);
 
@@ -79,7 +92,7 @@ export default function TeacherPanel({
   const handleVocabAdd = (e) => {
     e.preventDefault();
     if (vocabInput.trim()) {
-      onVocabAdd(vocabInput.trim());
+      onVocabAdd(vocabInput.trim(), bankView);
       setVocabInput('');
     }
   };
@@ -100,7 +113,8 @@ export default function TeacherPanel({
   const queueLeft  = state.spinQueue?.length ?? 0;
   const canReveal  = state.phase === 'playing' && state.currentStudent && !isSpinning;
   const canCheck   = state.phase === 'playing' && state.currentWord && !isSpinning;
-  const wordsLeft  = state.wordList.length - state.usedWords.length;
+  const wordsLeft  = state.banks.flat().length - state.usedWords.length;
+  const level      = levelForRound(state.round, state.banks);
   const activeCount = state.students?.length ?? 0;
 
   useEffect(() => {
@@ -120,6 +134,7 @@ export default function TeacherPanel({
         <div className="teacher-title"><span>👩‍🏫</span><span>Teacher Panel</span></div>
         <div className="teacher-header-right">
           <a className="student-url-chip" href={studentUrl} target="_blank" rel="noopener">Open classroom display (same browser)</a>
+          <span className="active-count-chip">Round {state.round} · {LEVEL_NAMES[level]}</span>
           <span className="active-count-chip">👤 {activeCount} left</span>
           <button className="reset-btn" onClick={handleReset}>↺ Reset</button>
         </div>
@@ -144,7 +159,7 @@ export default function TeacherPanel({
             {isSpinning ? '🌀 Spinning…' : '🎡 Spin Wheel'}
           </button>
           {queueLeft > 0 && !isSpinning && (
-            <p className="queue-hint">{queueLeft} student{queueLeft !== 1 ? 's' : ''} left before reset</p>
+            <p className="queue-hint">{queueLeft} student{queueLeft !== 1 ? 's' : ''} left before the next, harder round</p>
           )}
         </div>
 
@@ -174,6 +189,12 @@ export default function TeacherPanel({
             )}
             {state.currentWord && (
               <div className="word-revealed-notice">Dictate this word: <strong>{state.currentWord}</strong></div>
+            )}
+            {state.currentWord && (
+              <div className="word-actions">
+                <button className="add-btn" onClick={onChangeWord} disabled={wordsLeft === 0}>🔄 Change word</button>
+                <button className="delete-word-btn" onClick={() => onRemoveWord(state.currentWord)}>🗑 Delete word</button>
+              </div>
             )}
 
             {canCheck && (
@@ -222,21 +243,57 @@ export default function TeacherPanel({
           </>
         )}
 
-        {/* Vocab override — add words to list mid-game */}
+        {/* Word banks: add, choose or delete words mid-game */}
         <div className="section-card vocab-override-card">
-          <h3 className="section-title">📖 Vocab Override</h3>
+          <h3 className="section-title">📖 Word Banks</h3>
+          <div className="bank-tabs">
+            {state.banks.map((bank, i) => (
+              <button
+                key={i}
+                className={`bank-tab ${i === bankView ? 'bank-tab-active' : ''}`}
+                aria-pressed={i === bankView}
+                onClick={() => setBankView(i)}
+              >
+                {i + 1}. {LEVEL_NAMES[i]} ({bank.filter((w) => !state.usedWords.includes(w)).length})
+              </button>
+            ))}
+          </div>
           <form className="vocab-override-form" onSubmit={handleVocabAdd}>
             <input
               className="vocab-override-input"
               type="text"
               value={vocabInput}
               onChange={(e) => setVocabInput(e.target.value)}
-              placeholder="Add a word to the list…"
+              placeholder={`Add a word to ${LEVEL_NAMES[bankView]}…`}
               autoComplete="off"
             />
             <button className="add-btn" type="submit">+ Add</button>
           </form>
-          <p className="vocab-count-hint">{state.wordList.length} words in list · {wordsLeft} unused</p>
+          <p className="vocab-count-hint">
+            {wordsLeft} unused words in all banks. Click a word to give it to the current student; × deletes it.
+          </p>
+          <div className="name-chips bank-words">
+            {state.banks[bankView].map((word) => {
+              const used = state.usedWords.includes(word);
+              return (
+                <div key={word} className={`name-chip ${word === state.currentWord ? 'name-chip-active' : ''}`}>
+                  <button
+                    className={`bank-word ${used ? 'bank-word-used' : ''}`}
+                    disabled={!canReveal || used}
+                    onClick={() => onChooseWord(word)}
+                  >
+                    {word}
+                  </button>
+                  <button
+                    className="name-chip-remove"
+                    disabled={isSpinning || state.phase !== 'playing'}
+                    aria-label={'Delete ' + word}
+                    onClick={() => onRemoveWord(word)}
+                  >×</button>
+                </div>
+              );
+            })}
+          </div>
         </div>
 
         {/* Name override */}

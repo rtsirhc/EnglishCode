@@ -559,3 +559,20 @@ input:focus { border-color: var(--teal); }
   .podium-slot, .podium-slot.podium-empty { width: min(26vw, 140px); }
   .podium-player-name { max-width: 25vw; }
 }
+
+/* ── Word banks and levels ── */
+.bank-list { text-align: left; margin-bottom: 12px; }
+.bank-list summary { cursor: pointer; font-weight: 700; padding: 8px 0; }
+.bank-list .word-list-textarea { height: 150px; }
+.paste-link { margin-bottom: 16px; }
+.setup-screen { min-height: 100vh; height: auto; overflow: auto; }
+.level-chip { font-size: 0.9rem; background: rgba(255,255,255,0.25); border-radius: 20px; padding: 3px 12px; }
+.word-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+.word-actions button { flex: 1; }
+.delete-word-btn { background: #FEE2E2; color: #B91C1C; padding: 10px 16px; border-radius: 12px; font-weight: 700; }
+.bank-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.bank-tab { background: #E2E8F0; color: var(--dark); padding: 6px 10px; font-size: 0.82rem; border-radius: 50px; }
+.bank-tab-active { background: #5B21B6; color: var(--white); }
+.bank-words { max-height: 220px; overflow-y: auto; margin-top: 10px; }
+.bank-word { background: none; color: var(--dark); padding: 0; font-size: 0.9rem; font-weight: 600; }
+.bank-word-used { text-decoration: line-through; color: var(--muted); }

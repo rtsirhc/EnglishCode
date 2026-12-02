@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { drawWord, uniqueWords } from '../data/words';
+import { drawWord, levelForRound, uniqueBanks, uniqueWords } from '../data/words';
 
 function shuffle(arr) {
   const a = [...arr];
@@ -13,7 +13,8 @@ function shuffle(arr) {
 const INITIAL_STATE = {
   students: [],
   eliminated: [],
-  wordList: [],
+  banks: [],          // word lists, easiest first
+  round: 1,           // laps around the class; each lap moves up one bank
   usedWords: [],      // words already given in this game
   spinQueue: [],
   currentStudent: null,
@@ -43,11 +44,11 @@ export const useGameState = (broadcastState, broadcastSpin) => {
 
   /* ── Actions ─────────────────────────────────────────── */
 
-  const setupComplete = useCallback(({ students, wordList }) => {
+  const setupComplete = useCallback(({ students, banks }) => {
     setState({
       ...INITIAL_STATE,
       students,
-      wordList: uniqueWords(wordList),
+      banks: uniqueBanks(banks),
       spinQueue: shuffle([...students]),
       phase: 'playing',
     });
@@ -57,7 +58,12 @@ export const useGameState = (broadcastState, broadcastSpin) => {
     setState((prev) => {
       if (prev.students.length === 0) return prev;
       let queue = prev.spinQueue.filter((s) => prev.students.includes(s));
-      if (queue.length === 0) queue = shuffle([...prev.students]);
+      let round = prev.round;
+      if (queue.length === 0) {
+        queue = shuffle([...prev.students]);
+        // Everyone has had a turn: the next lap is harder
+        if (prev.spinNumber) round += 1;
+      }
 
       const targetStudent = queue.shift();
       const targetIndex = prev.students.indexOf(targetStudent);
@@ -68,6 +74,7 @@ export const useGameState = (broadcastState, broadcastSpin) => {
       return {
         ...prev,
         spinQueue: queue,
+        round,
         currentStudent: targetStudent,
         currentWord: null,
         liveText: '',
@@ -78,12 +85,46 @@ export const useGameState = (broadcastState, broadcastSpin) => {
     });
   }, [broadcastSpin]);
 
+  const giveWord = (prev, word) => ({
+    ...prev,
+    currentWord: word,
+    usedWords: prev.usedWords.includes(word) ? prev.usedWords : [...prev.usedWords, word],
+    liveText: '',
+  });
+
   const revealWord = useCallback(() => {
     setState((prev) => {
       if (prev.currentWord) return prev;
-      const word = drawWord(prev.wordList, prev.usedWords);
-      if (!word) return prev;
-      return { ...prev, currentWord: word, usedWords: [...prev.usedWords, word], liveText: '' };
+      const word = drawWord(prev.banks, prev.usedWords, levelForRound(prev.round, prev.banks));
+      return word ? giveWord(prev, word) : prev;
+    });
+  }, []);
+
+  // The skipped word stays used, so it does not come back later
+  const changeWord = useCallback(() => {
+    setState((prev) => {
+      if (prev.phase !== 'playing' || !prev.currentWord) return prev;
+      const word = drawWord(prev.banks, prev.usedWords, levelForRound(prev.round, prev.banks));
+      return word ? giveWord(prev, word) : prev;
+    });
+  }, []);
+
+  const chooseWord = useCallback((word) => {
+    setState((prev) => (prev.phase === 'playing' && prev.currentStudent && !prev.usedWords.includes(word)
+      ? giveWord(prev, word) : prev));
+  }, []);
+
+  // Deleting the word in play replaces it with another one
+  const removeWord = useCallback((word) => {
+    setState((prev) => {
+      const next = {
+        ...prev,
+        banks: prev.banks.map((bank) => bank.filter((w) => w !== word)),
+        usedWords: prev.usedWords.filter((w) => w !== word),
+      };
+      if (prev.phase !== 'playing' || prev.currentWord !== word) return next;
+      const replacement = drawWord(next.banks, next.usedWords, levelForRound(next.round, next.banks));
+      return replacement ? giveWord(next, replacement) : { ...next, currentWord: null, liveText: '' };
     });
   }, []);
 
@@ -154,12 +195,11 @@ export const useGameState = (broadcastState, broadcastSpin) => {
     });
   }, []);
 
-  const vocabAdd = useCallback((word) => {
-    const t = word.trim();
-    if (!t) return;
+  const vocabAdd = useCallback((word, level) => {
     setState((prev) => {
-      const wordList = uniqueWords([...prev.wordList, t]);
-      return wordList.length === prev.wordList.length ? prev : { ...prev, wordList };
+      const [value] = uniqueWords([word]);
+      if (!value || prev.banks.flat().some((w) => w.toLowerCase() === value.toLowerCase())) return prev;
+      return { ...prev, banks: prev.banks.map((bank, i) => (i === level ? [...bank, value] : bank)) };
     });
   }, []);
 
@@ -192,6 +232,9 @@ export const useGameState = (broadcastState, broadcastSpin) => {
       spinWheel,
       revealWord,
       reuseWords,
+      changeWord,
+      chooseWord,
+      removeWord,
       liveUpdate,
       answerCheck,
       gameNext,

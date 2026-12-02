@@ -1,31 +1,45 @@
-/* ── Vocabulary Lists for Spelling Bee ── */
+/* ── Vocabulary banks for Spelling Bee: one per round, easiest first ── */
 
-export const GRADE_5_WORDS = [
-  'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August',
-  'September', 'October', 'November', 'December', 'xylophone', 'drums', 'flute',
-  'table tennis', 'golf', 'hockey', 'volleyball', 'the USA', 'the UK', 'Brazil',
-  'Italy', 'Mexico', 'Japan', 'Australia', 'city', 'town', 'the countryside',
-  'the suburbs', 'games console', 'headphone', 'laptop', 'calculator', 'cell phone',
-  'tablet', 'camera', 'watchband', 'thirty', 'forty', 'fifty', 'sixty-four',
-  'seventy-two', 'eighty-six', 'ninety-nine', 'one hundred', 'plus', 'minus',
-  'times', 'divided by', 'equals', 'get up', 'get dressed', 'go to school',
-  'play with friends', 'take a shower', 'go to bed', 'have breakfast', 'have lunch',
-  'have dinner', 'have a snack', 'clean the bedroom', 'make the bed', 'do the laundry',
-  'cook dinner', 'wash the dishes', 'fold clothes', 'vacuum the carpet', 'set the table',
-  'walk the dog', 'water the plants', 'cut the grass', 'take out the trash',
-];
+export const LEVEL_NAMES = ['Easy', 'Elementary', 'Intermediate', 'Hard', 'Expert'];
 
-export const GRADE_6_WORDS = [
-  'mask', 'pin', 'autograph', 'key ring', 'model', 'bracelet', 'comic book',
-  'sticker', 'colorful', 'shiny', 'plain', 'printed', 'drive', 'find', 'study',
-  'teach', 'fix', 'dig', 'break', 'carry', 'shout', 'whisper', 'touch', 'share',
-  'hot air balloon', 'truck', 'bus', 'van', 'taxi', 'tram', 'scooter', 'motorcycle',
-  'expensive', 'cheap', 'crowded', 'comfortable', 'boring', 'exciting', 'steep',
-  'high', 'low', 'safe', 'dangerous', 'flat', 'score', 'child', 'children', 'woman',
-  'women', 'man', 'men', 'baby', 'babies', 'boy', 'girl', 'person', 'people',
-  'teenager', 'signpost', 'flag', 'fountain', 'bench', 'flour', 'chocolate chips',
-  'eggs', 'oil', 'vanilla', 'honey', 'nuts', 'sugar', 'bowl', 'plate', 'spoon', 'cup',
-];
+export const DEFAULT_BANKS = [
+  `
+    cat dog book tree desk bread water family school friend bus van pin mask flag cup bowl
+    plate spoon girl man men baby boy city town golf drums plus times eggs oil nuts sugar
+    honey truck taxi drive find high low safe flat cheap April July Monday green happy
+    window
+  `,
+  `
+    January February August September October November December laptop tablet camera
+    hockey flute thirty forty fifty seventy minus equals model sticker shiny plain study
+    teach break carry shout whisper touch share tram scooter bench flour vanilla score
+    child children woman women babies person people Brazil Mexico Japan kitchen orange
+    bottle chicken weather winter breakfast
+  `,
+  `
+    xylophone volleyball calculator headphone Australia autograph bracelet colorful
+    printed motorcycle expensive crowded comfortable boring exciting steep dangerous
+    teenager signpost fountain Wednesday Thursday beautiful vegetable chocolate dictionary
+    sandwich umbrella neighbor mountain elephant different important favorite interesting
+    because tomorrow language library yesterday hospital medicine
+  `,
+  `
+    restaurant environment knowledge temperature government separate believe receive
+    successful necessary disappear beginning delicious adventure strawberry scissors
+    daughter thought although through foreign island science calendar definitely
+    immediately opportunity experience independent vocabulary technology photograph
+    laboratory communicate competition professional responsible advertisement apologize
+    surprise
+  `,
+  `
+    accommodate embarrass conscience conscientious rhythm questionnaire entrepreneur
+    bureaucracy mischievous pronunciation guarantee occurrence millennium perseverance
+    maintenance privilege psychology pneumonia silhouette souvenir surveillance thorough
+    unprecedented miscellaneous hierarchy hypocrisy fluorescent camouflage catastrophe
+    choreography exaggerate chrysanthemum reconnaissance metamorphosis onomatopoeia
+    parliament sovereignty photosynthesis archaeology bibliography kaleidoscope nauseous
+  `,
+].map((text) => text.trim().split(/\s+/));
 
 /** Trim, drop blanks and remove duplicates ignoring case. */
 export function uniqueWords(words) {
@@ -38,17 +52,33 @@ export function uniqueWords(words) {
   });
 }
 
-/** Pick a random word that has not been used in this game, or null. */
-export function drawWord(wordList, usedWords) {
-  const unused = wordList.filter((w) => !usedWords.includes(w));
-  return unused.length ? unused[Math.floor(Math.random() * unused.length)] : null;
+/** Clean every bank and keep each word only in the easiest bank that has it. */
+export function uniqueBanks(banks) {
+  const all = uniqueWords(banks.flat());
+  const left = new Set(all);
+  return banks.map((bank) => uniqueWords(bank).filter((w) => left.delete(w)));
 }
 
-/** Single-word starter list, so a whole class can play without repeats. */
-export const DEFAULT_WORDS = uniqueWords([
-  'cat', 'dog', 'book', 'tree', 'desk', 'bread', 'water', 'family', 'school', 'friend',
-  ...GRADE_5_WORDS, ...GRADE_6_WORDS,
-]).filter((w) => !w.includes(' '));
+/** Bank index for a round: one level up per lap, staying on the hardest. */
+export function levelForRound(round, banks) {
+  return Math.min(Math.max(round, 1), banks.length) - 1;
+}
+
+/**
+ * Pick a random unused word from the level. If it is exhausted, use the next
+ * harder bank that has words, then the nearest easier one. Null if none is left.
+ */
+export function drawWord(banks, usedWords, level) {
+  const order = [
+    ...banks.slice(level),
+    ...banks.slice(0, level).reverse(),
+  ];
+  for (const bank of order) {
+    const unused = bank.filter((w) => !usedWords.includes(w));
+    if (unused.length) return unused[Math.floor(Math.random() * unused.length)];
+  }
+  return null;
+}
 
 /**
  * Score a word by difficulty.
@@ -64,35 +94,15 @@ function getDifficultyScore(word) {
   return len + (wordCount - 1) * 4 + specialChars * 2;
 }
 
-/**
- * Shuffle an array in place (Fisher-Yates).
- */
-function shuffle(arr) {
-  const a = [...arr];
-  for (let i = a.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [a[i], a[j]] = [a[j], a[i]];
-  }
-  return a;
+/** Spread a plain word list (e.g. a content pack) across the levels by difficulty. */
+export function splitByDifficulty(words) {
+  const sorted = uniqueWords(words).sort((a, b) => getDifficultyScore(a) - getDifficultyScore(b));
+  const n = LEVEL_NAMES.length;
+  return LEVEL_NAMES.map((_, i) =>
+    sorted.slice(Math.floor((i * sorted.length) / n), Math.floor(((i + 1) * sorted.length) / n)));
 }
 
-/**
- * Build a difficulty-sorted word queue.
- * Splits into 3 tiers (easy/medium/hard), shuffles within each tier,
- * then concatenates them in order.
- */
-export function buildWordQueue(grade) {
-  const rawList = grade === 5 ? [...GRADE_5_WORDS] : [...GRADE_6_WORDS];
-
-  // Score and sort ascending
-  const scored = rawList.map((w) => ({ word: w, score: getDifficultyScore(w) }));
-  scored.sort((a, b) => a.score - b.score);
-
-  // Split into 3 tiers
-  const third = Math.ceil(scored.length / 3);
-  const easy = scored.slice(0, third).map((s) => s.word);
-  const medium = scored.slice(third, third * 2).map((s) => s.word);
-  const hard = scored.slice(third * 2).map((s) => s.word);
-
-  return [...shuffle(easy), ...shuffle(medium), ...shuffle(hard)];
+/** One name per line; blank lines are ignored. */
+export function parseNames(text) {
+  return text.split(/\r?\n/).map((name) => name.trim().replace(/\s+/g, ' ')).filter(Boolean);
 }

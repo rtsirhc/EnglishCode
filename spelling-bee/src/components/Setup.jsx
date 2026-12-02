@@ -1,14 +1,20 @@
 import { read } from '../../../gallery/shared/storage.js';
 import { validatePack } from '../../../gallery/shared/content.js';
-import { DEFAULT_WORDS, uniqueWords } from '../data/words';
+import { DEFAULT_BANKS, LEVEL_NAMES, parseNames, splitByDifficulty, uniqueBanks } from '../data/words';
 import { useState, useRef, useEffect } from 'react';
 
 export default function Setup({ onSetupComplete }) {
-  const [step, setStep] = useState('count');
+  const [step, setStep] = useState('paste');
   const [count, setCount] = useState('');
   const [names, setNames] = useState([]);
-  const [wordListText, setWordListText] = useState(() => {
-    try { const pack = read('pack:spelling-bee', null); return pack ? validatePack(pack, 'words').items.map(item => item.word).join('\n') : DEFAULT_WORDS.join('\n'); } catch { return DEFAULT_WORDS.join('\n'); }
+  const [namesText, setNamesText] = useState('');
+  const [bankTexts, setBankTexts] = useState(() => {
+    let banks = DEFAULT_BANKS;
+    try {
+      const pack = read('pack:spelling-bee', null);
+      if (pack) banks = splitByDifficulty(validatePack(pack, 'words').items.map((item) => item.word));
+    } catch { /* An invalid saved pack falls back to the built-in banks. */ }
+    return banks.map((bank) => bank.join('\n'));
   });
   const inputRefs = useRef([]);
 
@@ -36,23 +42,59 @@ export default function Setup({ onSetupComplete }) {
   const duplicateNames = new Set(names.map(name => name.trim().toLowerCase())).size < names.length;
   const allFilled = !duplicateNames && names.length > 0 && names.every((n) => n.trim());
 
+  const banks = uniqueBanks(bankTexts.map((text) => text.split('\n')));
+  const wordTotal = banks.flat().length;
+
   const handleStart = () => {
-    const wordList = uniqueWords(wordListText.split('\n'));
-    if (allFilled && wordList.length > 0) {
-      onSetupComplete({
-        students: names.map((n) => n.trim()),
-        wordList,
-      });
+    if (allFilled && wordTotal > 0) {
+      onSetupComplete({ students: names.map((n) => n.trim()), banks });
     }
   };
 
-  // ── Step 1: Count ──
+  const pasted = parseNames(namesText);
+  const pastedDuplicate = new Set(pasted.map((n) => n.toLowerCase())).size < pasted.length;
+  const pastedReady = pasted.length > 0 && pasted.length <= 30 && !pastedDuplicate;
+
+  // ── Step 1: paste all names ──
+  if (step === 'paste') return (
+    <div className="setup-screen">
+      <div className="setup-card names-card">
+        <div className="setup-bee">🐝</div>
+        <h1 className="setup-title">Spelling Bee</h1>
+        <p className="setup-sub">Type or paste your students, one name per line.</p>
+        <textarea
+          className="word-list-textarea"
+          aria-label="Student names, one per line"
+          value={namesText}
+          onChange={(e) => setNamesText(e.target.value)}
+          placeholder={'Ana\nLuis\nSofía'}
+          autoFocus
+        />
+        <p className="word-count-hint">{pasted.length} student{pasted.length !== 1 ? 's' : ''}</p>
+        {pastedDuplicate && <p role="alert">Choose a different nickname for each player.</p>}
+        {pasted.length > 30 && <p role="alert">The limit is 30 students.</p>}
+        <div className="setup-actions">
+          <button className="back-btn" onClick={() => setStep('count')}>One by one</button>
+          <button
+            className="setup-btn"
+            disabled={!pastedReady}
+            onClick={() => { setNames(pasted); setStep('words'); }}
+          >
+            Next →
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+
+  // ── Alternative: count, then one box per name ──
   if (step === 'count') return (
     <div className="setup-screen">
       <div className="setup-card">
         <div className="setup-bee">🐝</div>
         <h1 className="setup-title">Spelling Bee</h1>
         <p className="setup-sub">How many students are playing today?</p>
+        <button className="back-btn paste-link" onClick={() => setStep('paste')}>← Paste a list</button>
         <form onSubmit={handleCountSubmit} className="setup-form">
           <input
             className="setup-number-input"
@@ -108,28 +150,40 @@ export default function Setup({ onSetupComplete }) {
     </div>
   );
 
-  // ── Step 3: Word list ──
+  // ── Last step: word banks ──
   return (
     <div className="setup-screen">
       <div className="setup-card words-card">
         <div className="setup-bee">🐝</div>
-        <h1 className="setup-title">Word List</h1>
+        <h1 className="setup-title">Word Banks</h1>
         <p className="setup-sub">
-          Type one word per line. These will be used for the random word draw.
+          Each time everyone has had a turn, the game moves to the next, harder bank. One word per line.
         </p>
-        <textarea
-          className="word-list-textarea"
-          value={wordListText}
-          onChange={(e) => setWordListText(e.target.value)}
-          placeholder={'cat\ndog\nbird\nbeautiful\nJanuary'}
-          autoFocus
-        />
-        <p className="word-count-hint">
-          {uniqueWords(wordListText.split('\n')).length} different words — none repeats during a game
-        </p>
+        <div className="bank-list">
+          {bankTexts.map((text, i) => (
+            <details key={i} open={i === 0}>
+              <summary>Round {i + 1}{i === bankTexts.length - 1 ? '+' : ''} · {LEVEL_NAMES[i]} ({banks[i].length} words)</summary>
+              <textarea
+                className="word-list-textarea"
+                aria-label={`${LEVEL_NAMES[i]} words`}
+                value={text}
+                onChange={(e) => setBankTexts((prev) => prev.map((t, k) => (k === i ? e.target.value : t)))}
+              />
+            </details>
+          ))}
+        </div>
+        <p className="word-count-hint">{wordTotal} different words — none repeats during a game</p>
         <div className="setup-actions">
-          <button className="back-btn" onClick={() => setStep('names')}>← Back</button>
-          <button className="setup-btn start-btn" onClick={handleStart} disabled={!wordListText.trim()}>
+          <button
+            className="back-btn"
+            onClick={() => {
+              setNamesText(names.join('\n'));
+              setStep('paste');
+            }}
+          >
+            ← Back
+          </button>
+          <button className="setup-btn start-btn" onClick={handleStart} disabled={!wordTotal}>
             Start Game 🚀
           </button>
         </div>

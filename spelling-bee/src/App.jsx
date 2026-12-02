@@ -10,7 +10,8 @@ import ChampionScreen from './components/ChampionScreen';
 const INITIAL_STATE = {
   students: [],
   eliminated: [],
-  wordList: [],
+  banks: [],
+  round: 1,
   spinQueue: [],
   currentStudent: null,
   liveText: '',
@@ -40,6 +41,9 @@ function TeacherApp() {
       onSpin={actions.spinWheel}
       onRevealWord={actions.revealWord}
       onReuseWords={actions.reuseWords}
+      onChangeWord={actions.changeWord}
+      onChooseWord={actions.chooseWord}
+      onRemoveWord={actions.removeWord}
       onLiveUpdate={actions.liveUpdate}
       onAnswerCheck={actions.answerCheck}
       onGameNext={actions.gameNext}

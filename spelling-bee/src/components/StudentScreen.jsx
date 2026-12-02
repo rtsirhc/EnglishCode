@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import NameWheel from './NameWheel';
+import { LEVEL_NAMES, levelForRound } from '../data/words';
 
 export default function StudentScreen({ state, spinEvent }) {
   const [showPopup, setShowPopup]     = useState(false);
@@ -32,6 +33,9 @@ export default function StudentScreen({ state, spinEvent }) {
       <div className="student-header">
         <span className="student-header-bee">🐝</span>
         <span>Spelling Bee</span>
+        {state.banks?.length > 0 && (
+          <span className="level-chip">Round {state.round} · {LEVEL_NAMES[levelForRound(state.round, state.banks)]}</span>
+        )}
         {state.students?.length > 0 && (
           <span className="student-header-count">{state.students.length} remaining</span>
         )}
