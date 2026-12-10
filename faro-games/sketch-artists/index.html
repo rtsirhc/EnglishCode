@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sketch Artists · Describe it, draw it!</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="bar">
+  <button class="logo" id="home" title="Home (Esc)"><span class="logo-mark">✏️</span><span>Sketch <b>Artists</b></span></button>
+  <div class="bar-mid" id="barMid"></div>
+  <div class="bar-right">
+    <button class="icon" id="sound" title="Sound on/off">🔊</button>
+    <button class="icon" id="fs" title="Fullscreen (F)">⛶</button>
+  </div>
+</header>
+<main id="app" aria-live="polite"></main>
+<div id="overlay" hidden></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

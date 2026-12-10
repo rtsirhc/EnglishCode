@@ -575,5 +575,25 @@
     "notes": [
       "Built for single-projector classroom play without student phones."
     ]
+  },
+  "faro-sketch-artists": {
+    "source": "/faro-games/sketch-artists/index.html",
+    "privacy": "No rosters, names or accounts. Pairs are only labelled A and B. Settings and the list of played pictures stay in browser localStorage.",
+    "browser": "Chrome (Playwright) at 1366 × 768 and 1024 × 768: home, ready screen, 3-2-1 countdown, describe screen with timer, reveal checklist ticked one by one, model description, gallery picker for all 12 monsters, 14 comics and 12 postcards. No page errors or failed requests.",
+    "contentAdapter": "Fixed authored banks: 12 code-drawn monsters with checklists generated from their features, 14 two-panel comics and 12 three-day postcards.",
+    "offline": "All files in offlineAssets are same-origin; no external requests observed while playing every mode.",
+    "notes": [
+      "Unit tests cover picture cycling without repeats, A/B alternation and recovery from malformed saved state."
+    ]
+  },
+  "faro-monster-hunt": {
+    "source": "/faro-games/monster-hunt/index.html",
+    "privacy": "No rosters, names or accounts. The game state (hidden monsters, shots) stays in browser localStorage.",
+    "browser": "Chrome (Playwright) at 1366 × 768 and 1024 × 768: setup, select-then-confirm search, miss with footprints, monster found, teacher random shot overlay, class win with confetti and map review. No page errors or failed requests.",
+    "contentAdapter": "Fixed authored 12 × 12 town with 28 labelled places; monsters placed at random without touching.",
+    "offline": "All files in offlineAssets are same-origin; no external requests observed during a full game.",
+    "notes": [
+      "Balance from Monte Carlo simulation: the last student monster almost always survives until the 16th teacher shot, so the class gets 2 shots per teacher shot (≈50% class chance with 4 monsters). Unit tests cover placement, turn order, reveal-on-hit, footprints and both win conditions."
+    ]
   }
 }
