@@ -2,7 +2,7 @@ import { read, write } from '../../gallery/shared/storage.js';
 import { bindGameControls } from '../../gallery/shared/runtime.js';
 import { monsterSVG, MONSTERS } from '../ingles-shared/monsters.js';
 import { renderPanel, COMICS, POSTCARDS } from './scenes.js';
-import { MODES, TIMES, normalize, pickNext, startRound } from './engine.js';
+import { MODES, TIMES, freshState, normalize, pickNext, startRound, findItem } from './engine.js';
 
 const ID = 'faro-sketch-artists';
 const app = document.getElementById('app');
@@ -13,6 +13,29 @@ const save = () => write('progress:' + ID, S);
 
 let screen = 'home', cur = null, shown = 0, modelOn = false, helpOn = true;
 let timer = { total: 0, left: 0, running: false, id: null };
+
+// Save the round in progress (picture, roles, stage, timer, points shown) so a reload never loses it.
+function persist(stage) {
+  if (stage) cur.stage = stage;
+  S.cur = cur ? { mode: cur.mode, id: cur.item.id, round: cur.round, describer: cur.describer, started: !!cur.started,
+    stage: cur.stage || 'ready', total: timer.total || S.time, left: cur.stage === 'describe' ? Math.max(0, timer.left) : timer.total || S.time, shown } : null;
+  save();
+}
+function resume() {
+  const c = S.cur; if (!c) return newRound();
+  S.mode = c.mode;
+  cur = { mode: c.mode, item: findItem(c.mode, c.id), round: c.round, describer: c.describer, started: c.started, stage: c.stage };
+  if (c.stage === 'describe') describeScreen({ left: c.left, total: c.total, paused: true });
+  else if (c.stage === 'reveal') { reveal(true); for (let i = 0; i < c.shown; i++) showOne(true, true); persist(); }
+  else ready();
+}
+function askReset() {
+  overlay.innerHTML = `<div class="stop"><h2>↺ Start over?</h2><p>Round numbers and “played” pictures go back to zero.<br>The round in progress is deleted.</p>
+    <div class="row" style="justify-content:center"><button class="btn big pink" id="yesReset">Yes, start over</button><button class="btn big" id="noReset">No, keep playing</button></div></div>`;
+  overlay.hidden = false;
+  overlay.querySelector('#yesReset').onclick = () => { S = { ...freshState(), time: S.time, sound: S.sound }; cur = null; save(); home(); };
+  overlay.querySelector('#noReset').onclick = closeOverlay;
+}
 
 /* ---------- Sound (optional, synthesized) ---------- */
 let ac;
@@ -57,11 +80,12 @@ const HELP = {
 /* ---------- Timer ---------- */
 const fmt = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 function stopTimer() { clearInterval(timer.id); timer.id = null; timer.running = false; }
-function startTimer(sec) {
-  stopTimer(); timer = { total: sec, left: sec, running: true, id: null };
+function startTimer(sec, { total = sec, paused = false } = {}) {
+  stopTimer(); timer = { total, left: sec, running: !paused, id: null };
   timer.id = setInterval(() => {
     if (!timer.running) return;
     timer.left--; paintTimer();
+    if (screen === 'describe') persist();
     if (timer.left <= 10 && timer.left > 0) sfx.tick();
     if (timer.left <= 0) { stopTimer(); sfx.end(); timeUp(); }
   }, 1000);
@@ -76,7 +100,7 @@ function paintTimer() {
   ring.classList.toggle('warn', timer.left <= 10 && timer.running);
   const pb = document.getElementById('pause'); if (pb) pb.innerHTML = timer.running ? 'Ⅱ Pause <small>P</small>' : '▶ Continue <small>P</small>';
 }
-function togglePause() { if (timer.id === null) return; timer.running = !timer.running; paintTimer(); }
+function togglePause() { if (timer.id === null) return; if (timer.left <= 0) return timeUp(); timer.running = !timer.running; paintTimer(); }
 const ringHTML = () => `<div class="ring"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="44" fill="none" stroke="#eee" stroke-width="11"/><circle class="fg" cx="50" cy="50" r="44" fill="none" stroke="#5fd07a" stroke-width="11" stroke-linecap="round" stroke-dasharray="${2 * Math.PI * 44}" stroke-dashoffset="0"/></svg><div class="t"></div></div>`;
 
 function timeUp() {
@@ -92,6 +116,7 @@ function setBar(html = '') { barMid.innerHTML = html; }
 
 function home() {
   screen = 'home'; stopTimer(); closeOverlay(); setBar();
+  const c = S.cur, stageName = { ready: 'not started', describe: 'describing', reveal: 'checking points' };
   const samples = { monsters: monsterSVG(MONSTERS[0]), comics: renderPanel(COMICS[0].panels[1]), postcards: renderPanel({ ...POSTCARDS[0].days[0], items: [...POSTCARDS[0].days[0].items, ['☀️', 350, 50, 66]] }) };
   const blurb = { monsters: 'Describe a funny monster.', comics: 'Tell a 2-picture story.', postcards: 'Explain a weekend trip.' };
   app.innerHTML = `<section class="screen">
@@ -103,19 +128,27 @@ function home() {
     </div>
     <div class="settings">⏱ Time to describe:
       <span class="seg">${TIMES.map(t => `<button data-time="${t}" aria-pressed="${S.time === t}">${fmt(t)}</button>`).join('')}</span>
-    </div></section>`;
-  app.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { S.mode = b.dataset.mode; save(); newRound(); });
+    </div>
+    <div class="settings">${c ? `<button class="btn primary" id="resume">▶ Continue: ${MODES[c.mode].label} · Round ${c.round} <small>${stageName[c.stage]}</small></button>` : ''}
+      <button class="btn" id="startOver">↺ Start over</button></div></section>`;
+  app.querySelector('#resume')?.addEventListener('click', resume);
+  app.querySelector('#startOver').onclick = askReset;
+  app.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => {
+    const m = b.dataset.mode;
+    if (c && c.mode === m && c.stage !== 'reveal') return resume(); // never burn the picture of a round in progress
+    S.mode = m; save(); newRound();
+  });
   app.querySelectorAll('[data-time]').forEach(b => b.onclick = () => { S.time = +b.dataset.time; save(); home(); });
 }
 
 function newRound(item) {
   const mode = S.mode;
   cur = { mode, ...startRound(S, mode, item || pickNext(S, mode)) };
-  save(); ready();
+  ready();
 }
 
 function ready() {
-  screen = 'ready'; stopTimer(); closeOverlay(); shown = 0; modelOn = false;
+  screen = 'ready'; stopTimer(); closeOverlay(); shown = 0; modelOn = false; timer.total = S.time; persist('ready');
   const m = MODES[cur.mode], d = cur.describer, a = d === 'A' ? 'B' : 'A';
   setBar(`<span class="chip">${m.label}</span><span class="chip yellow">Round ${cur.round}</span>`);
   app.innerHTML = `<section class="screen ready"><div>
@@ -152,8 +185,8 @@ function helpCard() {
   return `<div class="card help"${helpOn ? '' : ' hidden'}><h3>Say</h3>${h.say.map(x => `<p>${x}</p>`).join('')}<h3 style="margin-top:.5em">Ask</h3>${h.ask.map(x => `<p class="ask">${x}</p>`).join('')}</div>`;
 }
 
-function describeScreen() {
-  screen = 'describe';
+function describeScreen(resumeAt) {
+  screen = 'describe'; cur.started = true;
   const d = cur.describer, a = d === 'A' ? 'B' : 'A';
   app.innerHTML = `<section class="screen"><div class="play">
     <div class="stage"><div class="title"><span>${titleOf(cur.mode, cur.item)}</span><span class="chip yellow">${d} describes</span></div>
@@ -168,11 +201,15 @@ function describeScreen() {
   app.querySelector('#pause').onclick = togglePause;
   app.querySelector('#plus').onclick = () => { if (timer.id !== null) { timer.left += 30; timer.total = Math.max(timer.total, timer.left); paintTimer(); } };
   app.querySelector('#rev').onclick = reveal;
-  startTimer(S.time);
+  if (resumeAt) {
+    startTimer(resumeAt.left, { total: resumeAt.total, paused: true });
+    if (resumeAt.left <= 0) timeUp();
+  } else startTimer(S.time);
+  persist('describe');
 }
 
-function reveal() {
-  if (!['describe'].includes(screen)) return;
+function reveal(force) {
+  if (screen !== 'describe' && force !== true) return;
   screen = 'reveal'; stopTimer(); closeOverlay(); shown = 0; modelOn = false;
   const checks = MODES[cur.mode].checks(cur.item);
   setBar(`<span class="chip">${MODES[cur.mode].label}</span><span class="chip yellow">Round ${cur.round}</span>`);
@@ -192,13 +229,15 @@ function reveal() {
   app.querySelector('#mod').onclick = toggleModel;
   app.querySelector('#nxt').onclick = () => newRound();
   paintScore(checks.length);
+  persist('reveal');
 }
-function showOne(silent) {
+function showOne(silent, restoring) {
   const items = [...app.querySelectorAll('.checks li')];
-  if (shown >= items.length) { newRound(); return; }
+  if (shown >= items.length) { if (restoring !== true) newRound(); return; }
   items[shown].classList.add('on'); items[shown].scrollIntoView({ block: 'nearest' }); shown++;
   if (silent !== true) sfx.check();
   paintScore(items.length);
+  if (restoring !== true) persist();
 }
 function paintScore(n) { const el = document.getElementById('score'); if (el) el.textContent = shown >= n ? `⭐ Count your points: / ${n}` : `${shown} / ${n} checked`; }
 function modelLines() {
@@ -246,14 +285,14 @@ function create() {
     <div class="row" style="margin-top:1em"><button class="btn big primary" id="t">⏱ 3:00 to draw</button><button class="btn" id="back">◀ Back</button></div></div>
     <div><div class="card timer" style="justify-content:center;margin-bottom:1rem">${ringHTML()}</div><div class="frame">${{ monsters: '👾', comics: '💬', postcards: '✈️' }[cur.mode]}</div></div></section>`;
   app.querySelector('#t').onclick = () => startTimer(180);
-  app.querySelector('#back').onclick = ready;
+  app.querySelector('#back').onclick = () => { stopTimer(); ready(); };
   paintTimer();
 }
 
 /* ---------- Controls ---------- */
 function primary() {
   if (!overlay.hidden && screen === 'describe') return reveal();
-  ({ home: () => newRound(), ready: countdown, describe: reveal, reveal: () => showOne(), create: () => startTimer(180) })[screen]?.();
+  ({ home: () => (S.cur ? resume() : newRound()), ready: countdown, describe: reveal, reveal: () => showOne(), create: () => startTimer(180) })[screen]?.();
 }
 bindGameControls(ID, { next: primary, confirm: primary, buzzer: primary, hint: () => { helpOn = !helpOn; const h = document.querySelector('.help'); if (h) h.hidden = !helpOn; } });
 addEventListener('keydown', e => {
@@ -273,4 +312,5 @@ const soundBtn = document.getElementById('sound');
 const paintSound = () => { soundBtn.textContent = S.sound ? '🔊' : '🔇'; };
 soundBtn.onclick = () => { S.sound = !S.sound; save(); paintSound(); };
 paintSound();
-home();
+// After a reload, go straight back to the round that was being played.
+if (S.cur) resume(); else home();

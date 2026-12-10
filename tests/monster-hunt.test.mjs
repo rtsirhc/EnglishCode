@@ -88,3 +88,12 @@ test('Sketch Artists cycles through every picture before repeating and alternate
   }
   assert.deepEqual(normalize({ mode: 'nope', time: 7, used: { comics: ['ice-cream', 'fake'] } }).used.comics, ['ice-cream']);
 });
+
+test('Sketch Artists keeps the round in progress through a reload', async () => {
+  const { normalize } = await import('../faro-games/sketch-artists/engine.js');
+  const s = normalize({ mode: 'comics', cur: { mode: 'comics', id: 'shark', round: 3, describer: 'B', started: true, stage: 'describe', total: 120, left: 47, shown: 0 } });
+  assert.deepEqual(s.cur, { mode: 'comics', id: 'shark', round: 3, describer: 'B', started: true, stage: 'describe', total: 120, left: 47, shown: 0 });
+  assert.equal(normalize({ cur: { mode: 'comics', id: 'nope' } }).cur, null);
+  assert.equal(normalize({ cur: { mode: 'monsters', id: 'zib', stage: 'weird', left: 999, total: 60 } }).cur.stage, 'ready');
+  assert.equal(normalize({ cur: { mode: 'monsters', id: 'zib', left: 999, total: 60 } }).cur.left, 60);
+});

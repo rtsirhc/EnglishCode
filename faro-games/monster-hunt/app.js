@@ -10,8 +10,11 @@ const app = document.getElementById('app'), overlay = document.getElementById('o
 const saved = read('progress:' + ID, null) || {};
 let opts = { monsters: [4, 5, 6].includes(saved.opts?.monsters) ? saved.opts.monsters : 4, classShots: [2, 3].includes(saved.opts?.classShots) ? saved.opts.classShots : 2, labels: saved.opts?.labels !== false, coords: saved.opts?.coords === true, sound: saved.opts?.sound !== false };
 let game = valid(saved.game) ? saved.game : null;
-let history = [], sel = null, phrase = 0, last = null, screen = 'setup';
-const save = () => write('progress:' + ID, { opts, game });
+// Undo history is saved too, so after a reload the teacher can still undo a wrong click.
+let history = Array.isArray(saved.history) && game ? saved.history.filter(valid).slice(-40) : [];
+let sel = null, phrase = 0, last = null, screen = 'setup';
+const save = () => { history = history.slice(-40); write('progress:' + ID, { opts, game, history }); };
+const inProgress = () => !!(game && !game.over);
 const look = id => MONSTERS.find(m => m.id === id) || MONSTERS[0];
 
 /* ---------- Sound ---------- */
@@ -71,13 +74,20 @@ function setup() {
         <div class="fair">${verdict}<span class="meter"><i style="width:${chance}%"></i></span><span>class ≈ ${chance}%</span></div>
       </div>
       <div class="row" style="display:flex;gap:1rem;flex-wrap:wrap;margin-top:.6em">
-        <button class="btn big primary" id="start">${game && !game.over ? '🆕 New game' : '▶ Start!'} <small>Enter</small></button>
-        ${game && !game.over ? '<button class="btn big yellow" id="resume">↩ Continue game</button>' : ''}
+        ${inProgress() ? `<button class="btn big primary" id="resume">↩ Continue game <small>Enter</small></button><button class="btn" id="start">🆕 New game</button>` : '<button class="btn big primary" id="start">▶ Start! <small>Enter</small></button>'}
       </div></div></section>`;
   app.querySelectorAll('[data-m]').forEach(b => b.onclick = () => { opts.monsters = +b.dataset.m; save(); setup(); });
   app.querySelectorAll('[data-s]').forEach(b => b.onclick = () => { opts.classShots = +b.dataset.s; save(); setup(); });
-  app.querySelector('#start').onclick = start;
+  app.querySelector('#start').onclick = () => inProgress() ? askNew() : start();
   app.querySelector('#resume')?.addEventListener('click', play);
+}
+function askNew() {
+  overlay.innerHTML = `<div class="tbox end"><div class="trophy">🔁</div><h2>Start a new game?</h2>
+    <p>The game in progress (turn ${game.turn}, found ${game.monsters.filter(m => m.found).length} / ${game.monsters.length}) will be deleted.</p>
+    <div style="display:flex;gap:1rem;justify-content:center;flex-wrap:wrap;margin-top:.6em"><button class="btn big pink" id="yesNew">Yes, new game</button><button class="btn big primary" id="noNew">No, continue</button></div></div>`;
+  overlay.hidden = false;
+  overlay.querySelector('#yesNew').onclick = start;
+  overlay.querySelector('#noNew').onclick = play;
 }
 function start() { game = newGame({ monsters: opts.monsters, classShots: opts.classShots }); history = []; sel = null; last = null; save(); play(); }
 
@@ -215,9 +225,11 @@ function teacherTurn() {
   const done = game.teacher;
   overlay.innerHTML = `<div class="tbox"><div>${studentGrid({ hits: done, cls: 'tgrid' })}</div>
     <div><h2>😈 Teacher's turn!</h2><p>${done.length} / 16 squares hit so far.</p><p class="muted">The computer chooses at random.</p>
-    <div style="margin-top:1em;display:flex;gap:1rem;flex-wrap:wrap"><button class="btn big pink" id="shoot">🎲 Shoot! <small>Space</small></button></div></div></div>`;
+    <div style="margin-top:1em;display:flex;gap:1rem;flex-wrap:wrap"><button class="btn big pink" id="shoot">🎲 Shoot! <small>Space</small></button>${history.length ? '<button class="btn" id="tUndo">↶ Undo <small>U</small></button>' : ''}<button class="btn" id="tSetup">⚙️ Setup</button></div></div></div>`;
   overlay.hidden = false;
   overlay.querySelector('#shoot').onclick = shoot;
+  overlay.querySelector('#tUndo')?.addEventListener('click', undo);
+  overlay.querySelector('#tSetup').onclick = setup;
 }
 let rolling = false;
 function shoot() {
@@ -269,7 +281,10 @@ function endScreen() {
 
 /* ---------- Controls ---------- */
 function primary() {
-  if (screen === 'setup') return start();
+  if (screen === 'setup') {
+    if (!overlay.hidden) return; // a question is open: answer it with the buttons
+    return inProgress() ? play() : start();
+  }
   if (!overlay.hidden) {
     if (overlay.querySelector('#shoot')) return shoot();
     if (overlay.querySelector('#cont')) return cont();
@@ -291,4 +306,5 @@ document.getElementById('home').onclick = setup;
 document.getElementById('fs').onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.().catch(() => {});
 const sb = document.getElementById('sound'); const paintSound = () => sb.textContent = opts.sound ? '🔊' : '🔇';
 sb.onclick = () => { opts.sound = !opts.sound; save(); paintSound(); }; paintSound();
-setup();
+// After a reload, go straight back to the game in progress.
+if (inProgress()) play(); else setup();
