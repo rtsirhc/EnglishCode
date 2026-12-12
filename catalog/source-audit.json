@@ -231,6 +231,19 @@
       "review": []
     },
     {
+      "id": "st-patrick-game",
+      "directory": "st-patrick-game",
+      "externalHosts": {},
+      "review": [
+        {
+          "file": "st-patrick-game/scripts/data.js",
+          "flags": [
+            "schoolSpecific"
+          ]
+        }
+      ]
+    },
+    {
       "id": "timezone-game",
       "directory": "timezone-game",
       "externalHosts": {

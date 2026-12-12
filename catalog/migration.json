@@ -238,6 +238,16 @@
       "Fixed invalid import in classic script and compiled original game as a self-contained React app. Added mapped answers 1–8 and Confirm for typed answers."
     ]
   },
+  "st-patrick-game": {
+    "source": "/st-patrick-game/index.html",
+    "privacy": "Team scores and game state stay in browser local storage. Grade labels refer to the two question banks.",
+    "browser": "Chromium: searched the gallery, opened the player, launched Control and Game, completed the tutorial and selected a tile. A correct answer awarded Team 1 ten points and moved play to Team 2 with 35 tiles left.",
+    "contentAdapter": "Fixed grade 5 and 6 question banks in st-patrick-game/scripts/data.js.",
+    "offline": "Downloaded from the player, disabled networking in Chromium, reloaded and played a turn across both tabs.",
+    "notes": [
+      "Use two tabs in the same browser profile. Open Control first, then show Game on the extended classroom display."
+    ]
+  },
   "timezone-game": {
     "source": "/timezone-game/index.html",
     "privacy": "Authored geography, time and placement questions. No default class roster.",

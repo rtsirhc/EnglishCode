@@ -16,6 +16,12 @@ async function copy(source,destination){await fs.mkdir(path.dirname(destination)
 await fs.rm(out,{recursive:true,force:true});await fs.mkdir(out,{recursive:true});
 for(const file of ['index.html','play.html','manifest.webmanifest'])await copy(path.join(root,file),path.join(out,file));
 for(const folder of ['gallery','libs',...new Set(catalog.games.map(g=>g.entry.split('/')[1]))]){if(applicationFolders.has(folder)||folder==='faro-games')continue;for(const file of await files(path.join(root,folder)))await copy(file,path.join(out,path.relative(root,file)));}
+// Shamrock uses scripts/ for browser code. Keep build scripts excluded elsewhere.
+for (const asset of catalog.games.find(game => game.id === 'st-patrick-game').offlineAssets) {
+ if (/^\/st-patrick-game\/scripts\/[a-z]+\.js$/.test(asset)) {
+  await copy(path.join(root, asset), path.join(out, asset));
+ }
+}
 // Faro imports keep production and authoring materials together in the source tree.
 const faroAssets=new Set(catalog.games.filter(game=>game.entry.startsWith('/faro-games/'))
  .flatMap(game=>[game.entry,...(game.offlineAssets||[]),...(game.publicAssets||[])])

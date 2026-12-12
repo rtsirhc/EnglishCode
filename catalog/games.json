@@ -1174,6 +1174,56 @@
       "requirements": "One screen. Touch, keyboard or mapped controller answers 1–8 and Confirm for typed answers. Works offline after download."
     },
     {
+      "id": "st-patrick-game",
+      "title": "Shamrock Sabotage!",
+      "levels": [
+        "A1",
+        "A2"
+      ],
+      "skills": [
+        "Grammar",
+        "Speaking"
+      ],
+      "theme": "show",
+      "description": "Play St. Patrick’s Day trivia, dodge traps and practise adverbs of frequency or countable and uncountable nouns.",
+      "entry": "/st-patrick-game/index.html",
+      "source": "github",
+      "contentModel": "fixed",
+      "duration": null,
+      "players": "Teacher and teams",
+      "offline": true,
+      "offlineReason": "Both screens, question banks, illustrations and sounds are included.",
+      "preview": "/gallery/covers/st-patrick-game.svg",
+      "customizable": false,
+      "offlineAssets": [
+        "/st-patrick-game/assets/images/clover.png",
+        "/st-patrick-game/assets/images/hero.png",
+        "/st-patrick-game/assets/images/pot-of-gold.png",
+        "/st-patrick-game/assets/images/rainbow-bridge.png",
+        "/st-patrick-game/assets/images/trap.png",
+        "/st-patrick-game/assets/images/winner.png",
+        "/st-patrick-game/assets/sounds/correct.mp3",
+        "/st-patrick-game/assets/sounds/siren.mp3",
+        "/st-patrick-game/assets/sounds/tick.mp3",
+        "/st-patrick-game/assets/sounds/wrong.mp3",
+        "/st-patrick-game/control/index.html",
+        "/st-patrick-game/game/index.html",
+        "/st-patrick-game/index.html",
+        "/st-patrick-game/scripts/audio.js",
+        "/st-patrick-game/scripts/control.js",
+        "/st-patrick-game/scripts/core.js",
+        "/st-patrick-game/scripts/data.js",
+        "/st-patrick-game/scripts/game.js",
+        "/st-patrick-game/scripts/sync.js",
+        "/st-patrick-game/styles/control.css",
+        "/st-patrick-game/styles/game.css",
+        "/st-patrick-game/styles/landing.css",
+        "/st-patrick-game/styles/shared.css"
+      ],
+      "instructions": "Open Control in a new tab, then Open Game on the classroom display. In Control, select a grade and team count. Start the game, choose tiles and judge answers aloud.",
+      "requirements": "Use two tabs in the same browser profile on one computer. Extend the desktop to show only the game to students."
+    },
+    {
       "id": "timezone-game",
       "title": "Time Zone Travelers",
       "levels": [
