@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450" fill="none">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="450" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#070d1b"/>
+      <stop offset="0.65" stop-color="#142347"/>
+      <stop offset="1" stop-color="#2c2448"/>
+    </linearGradient>
+    <linearGradient id="glow" x1="0" y1="220" x2="800" y2="220" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#29b6ff"/>
+      <stop offset="0.5" stop-color="#22e58a"/>
+      <stop offset="1" stop-color="#ffc928"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="450" fill="url(#sky)"/>
+  <!-- Saltillo mountain ridge -->
+  <polygon points="0,310 110,185 230,275 360,155 495,260 640,170 800,290 800,450 0,450" fill="#18223d"/>
+  <!-- Farito lighthouse silhouette + beacon -->
+  <polygon points="400,150 120,85 120,210" fill="#62d6c4" opacity="0.16"/>
+  <polygon points="400,150 680,85 680,210" fill="#62d6c4" opacity="0.16"/>
+  <polygon points="374,295 384,165 416,165 426,295" fill="#62d6c4"/>
+  <rect x="382" y="138" width="36" height="27" rx="5" fill="#ffe07d"/>
+  <polygon points="374,138 400,104 426,138" fill="#fc7188"/>
+  <!-- Neon race track perspective -->
+  <polygon points="290,295 510,295 750,450 50,450" fill="#111a2e"/>
+  <line x1="290" y1="295" x2="50" y2="450" stroke="#ff3b5c" stroke-width="8"/>
+  <line x1="510" y1="295" x2="750" y2="450" stroke="#29b6ff" stroke-width="8"/>
+  <line x1="400" y1="298" x2="400" y2="450" stroke="#ffc928" stroke-width="6" stroke-dasharray="18 18"/>
+  <!-- 4 stylized micro-cars -->
+  <rect x="200" y="365" width="76" height="34" rx="10" fill="#ff3b5c"/>
+  <rect x="315" y="345" width="76" height="34" rx="10" fill="#29b6ff"/>
+  <rect x="420" y="352" width="76" height="34" rx="10" fill="#22e58a"/>
+  <rect x="530" y="370" width="76" height="34" rx="10" fill="#ffc928"/>
+  <!-- Title -->
+  <text x="400" y="74" text-anchor="middle" fill="#ffffff" font-family="system-ui, sans-serif" font-size="48" font-weight="900" letter-spacing="-1">FARO TURBO LEAGUE</text>
+  <rect x="210" y="88" width="380" height="4" rx="2" fill="url(#glow)"/>
+  <text x="400" y="114" text-anchor="middle" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="18" font-weight="700" letter-spacing="3">RACE · ROCKET LEAGUE · CROWN · 4-SPLIT 3D</text>
+</svg>

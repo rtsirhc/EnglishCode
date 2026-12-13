@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Faro Turbo League · TV 2 Power Engineers Console</title>
+  <link rel="stylesheet" href="./src/engineers.css" />
+</head>
+<body>
+  <main class="wrap">
+    <header class="topbar">
+      <div class="title-block">
+        <h1>⚡ POWER <span>ENGINEERS CONSOLE</span></h1>
+        <p>TV 2 · Answer in English to send Boost, Freeze 3s, Reverse 5s, Shield &amp; Shockwave to TV 1!</p>
+      </div>
+      <div class="top-actions">
+        <span class="status-pill" id="live-status-pill">Connecting to TV 1...</span>
+        <div class="pill-group" aria-label="Grade">
+          <button class="pill-btn active" data-grade="1">1st</button>
+          <button class="pill-btn" data-grade="2">2nd</button>
+          <button class="pill-btn" data-grade="3">3rd</button>
+        </div>
+        <button class="action-btn pit" id="btn-console-pit">🔧 Pit Stop (P)</button>
+      </div>
+    </header>
+
+    <!-- 4 Team Turn Cards -->
+    <section class="team-strip" id="team-strip"></section>
+
+    <!-- Mid-Match Pit Stop Panel (auto-appears when Pit Stop triggers on TV 1) -->
+    <section class="pit-panel hidden" id="pit-panel">
+      <h2>🔧 PIT STOP MAINTENANCE IN PROGRESS!</h2>
+      <p>Tap +1 Tire to help your driver bolt wheels, OR answer the English challenge below to finish all 4 tires instantly!</p>
+      <div class="pit-grid" id="pit-grid"></div>
+    </section>
+
+    <!-- Main English Challenge -->
+    <section class="challenge-card">
+      <div class="challenge-meta">
+        <span id="q-meta-left">1st Grade · be &amp; have got</span>
+        <span id="q-meta-right">ANSWERING: RED ENGINEERS</span>
+      </div>
+      <h2 class="question-prompt" id="q-prompt">Loading...</h2>
+      <p class="question-literal hidden" id="q-literal"></p>
+
+      <div class="options-grid" id="q-options"></div>
+      <div class="feedback-bar hidden" id="q-feedback"></div>
+
+      <!-- Unlocked Power Launcher -->
+      <div class="power-launcher hidden" id="power-launcher">
+        <h3 id="launcher-title">⚡ POWER UNLOCKED!</h3>
+        <div class="target-row" id="target-row"></div>
+        <div class="power-grid" id="power-grid"></div>
+      </div>
+
+      <div class="footer-controls">
+        <div class="hotkeys-note">
+          Keys: <strong>1–4</strong> pick team · <strong>A / B / C</strong> answer · <strong>N</strong> next turn · <strong>P</strong> trigger Pit Stop
+        </div>
+        <div class="top-actions">
+          <button class="action-btn" id="btn-free-power">⚡ Unlock Power Now</button>
+          <button class="action-btn" id="btn-console-skip">↻ Swap Question</button>
+          <button class="btn-next" id="btn-console-next">Next Team Turn →</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="./src/engineers.js"></script>
+</body>
+</html>

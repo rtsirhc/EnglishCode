@@ -2734,6 +2734,55 @@
         "clase contra maestro",
         "inglés"
       ]
+    },
+    {
+      "id": "faro-turbo-league",
+      "title": "Faro Turbo League",
+      "levels": [
+        "A1",
+        "A2",
+        "B1"
+      ],
+      "skills": [
+        "Grammar",
+        "Vocabulary",
+        "Speaking"
+      ],
+      "theme": "arcade",
+      "description": "4-player 3D split-screen micro-racers across Instituto Faro and Saltillo with 3 voted modes (Grand Prix, Rocket League 2v2, King of the Crown), mid-match Pit Stop tire maintenance, and a 2nd-screen Power Engineers English console.",
+      "entry": "/faro-turbo-league/index.html",
+      "source": "faro",
+      "contentModel": "fixed",
+      "duration": 15,
+      "players": "4 teams (4 drivers + Power Engineers)",
+      "offline": true,
+      "offlineReason": "3D WebGL arena, sound effects, grade question banks, and two-screen BroadcastChannel sync all run locally without internet.",
+      "preview": "/gallery/covers/faro-turbo-league.svg",
+      "build": "vite-static",
+      "pages": [
+        "index.html",
+        "engineers.html"
+      ],
+      "offlineBundle": true,
+      "offlineAssets": [
+        "/faro-turbo-league/index.html",
+        "/faro-turbo-league/engineers.html",
+        "/faro-turbo-league/fotos_faro/manifest.json"
+      ],
+      "instructions": "Open TV 1 (Arena) on the main classroom screen and click 'Open TV 2: Engineer Console' to move the English console to the second TV. Connect up to 4 Xbox or Nintendo Switch controllers (or use keyboard / AI Bots). Drivers vote between Faro Micro Grand Prix, Faro Rocket League, and King of the Crown. While 4 drivers race, the rest of each team answers grade-aligned English prompts on TV 2 to fire live powers (Mega Boost, Freeze 3s, Reverse 5s, Shield, Shockwave). Halfway through (or anytime with P), a 3D Pit Stop triggers where drivers and engineers change all 4 tires fast. Rotate drivers every 5-minute round.",
+      "requirements": "Laptop with Chrome, 1 or 2 displays (HDMI), and up to 4 Xbox/Switch gamepads (or keyboard). No student phones or internet required.",
+      "tags": [
+        "3d",
+        "split screen",
+        "gamepad",
+        "xbox",
+        "switch",
+        "faro",
+        "saltillo",
+        "racing",
+        "rocket league",
+        "crown"
+      ]
     }
   ]
 }

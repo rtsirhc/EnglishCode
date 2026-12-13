@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Faro Turbo League · TV 1 Arena</title>
+  <link rel="stylesheet" href="./src/style.css" />
+</head>
+<body>
+  <canvas id="game-canvas"></canvas>
+
+  <!-- LOBBY & MODE VOTING -->
+  <section id="lobby-overlay">
+    <header class="lobby-header">
+      <div>
+        <h1 class="brand-title">FARO <span>TURBO LEAGUE</span></h1>
+        <p class="brand-sub">Instituto Faro · Saltillo · 4-Player Split-Screen 3D + Power Engineers</p>
+      </div>
+      <div class="header-controls">
+        <div class="pill-group" aria-label="Grade">
+          <button class="pill-btn active" data-grade="1">1st Grade</button>
+          <button class="pill-btn" data-grade="2">2nd Grade</button>
+          <button class="pill-btn" data-grade="3">3rd Grade</button>
+        </div>
+        <div class="pill-group" id="lobby-groups" aria-label="Group"></div>
+        <div class="pill-group" aria-label="Round length">
+          <button class="pill-btn" data-duration="180">3 min</button>
+          <button class="pill-btn active" data-duration="300">5 min</button>
+          <button class="pill-btn" data-duration="0">No timer</button>
+        </div>
+        <button class="btn-secondary" id="btn-open-engineers">🖥️ Open TV 2: Engineer Console</button>
+      </div>
+    </header>
+
+    <div>
+      <div class="vote-section-title">🎮 Drivers: Move Left / Right + Press A to vote your mode!</div>
+      <div class="mode-grid">
+        <article class="mode-card selected" data-mode-idx="0">
+          <div>
+            <div class="mode-top">
+              <span class="mode-icon">🏁</span>
+              <span class="mode-badge">RACE · 4-SPLIT</span>
+            </div>
+            <h2>Faro Micro Grand Prix</h2>
+            <p>Tiny cars racing through Instituto Faro: giant classroom desks, notebook jump ramp, Farito lighthouse &amp; Saltillo skyline.</p>
+          </div>
+          <div class="vote-chips"></div>
+        </article>
+
+        <article class="mode-card" data-mode-idx="1">
+          <div>
+            <div class="mode-top">
+              <span class="mode-icon">⚽</span>
+              <span class="mode-badge">2 vs 2 · SOCCER</span>
+            </div>
+            <h2>Faro Rocket League</h2>
+            <p>Blue &amp; Green vs Red &amp; Gold inside the Faro patio stadium! Blast the giant ball into the net with boosts and powers.</p>
+          </div>
+          <div class="vote-chips"></div>
+        </article>
+
+        <article class="mode-card" data-mode-idx="2">
+          <div>
+            <div class="mode-top">
+              <span class="mode-icon">👑</span>
+              <span class="mode-badge">FREE FOR ALL</span>
+            </div>
+            <h2>King of the Crown</h2>
+            <p>Grab the glowing golden crown on the Faro plaza to score! Ram or freeze the leader to send the crown flying.</p>
+          </div>
+          <div class="vote-chips"></div>
+        </article>
+      </div>
+    </div>
+
+    <div class="lobby-bottom">
+      <div class="driver-slots" id="driver-slots"></div>
+      <aside class="lb-panel">
+        <h3>🏆 Today's Faro Leaderboard</h3>
+        <div id="lobby-leaderboard"></div>
+      </aside>
+    </div>
+
+    <footer class="lobby-footer">
+      <div class="controls-hint">
+        🎮 Xbox / Switch: Stick = Steer · RT / A = Drive · X / RB = Power &nbsp;|&nbsp; ⌨️ P1: WASD+E · P2: Arrows+RShift · Teacher: P = Pit Stop · C = Camera
+      </div>
+      <button class="btn-primary" id="btn-start-match">🚀 START ROUND (Space)</button>
+    </footer>
+  </section>
+
+  <!-- IN-GAME HUD -->
+  <section id="hud-overlay" class="hidden">
+    <div class="hud-topbar">
+      <span id="hud-mode-badge">🏁 Faro Micro Grand Prix</span>
+      <span id="hud-timer">5:00</span>
+      <button class="hud-mini-btn pit-btn" id="btn-hud-pit" title="Trigger Mid-Match Pit Stop (P)">🔧 Pit Stop</button>
+      <button class="hud-mini-btn" id="btn-hud-cam" title="Toggle Split-Screen / Stadium Camera (C)">🎥 4-Split</button>
+      <button class="hud-mini-btn" id="btn-hud-pause" title="Pause (Esc)">⏸ Pause</button>
+      <button class="hud-mini-btn" id="btn-hud-restart" title="Restart round">↻ Restart</button>
+      <button class="hud-mini-btn" id="btn-hud-finish" title="End round now">🏁 Finish</button>
+      <button class="hud-mini-btn" id="btn-hud-back" title="Back to Lobby">← Lobby</button>
+      <button class="hud-mini-btn" id="btn-hud-perf" title="Toggle Graphics Quality">✨ HD</button>
+      <button class="hud-mini-btn" id="btn-hud-mute" title="Mute Sound">🔊</button>
+    </div>
+
+    <div id="hud-center-score" class="hidden"></div>
+    <div id="pit-global-banner" class="hidden">🔧 PIT STOP MAINTENANCE · CHANGE ALL 4 TIRES!</div>
+    <div id="live-feed" class="hidden"></div>
+    <div id="countdown-banner" class="hidden">3</div>
+    <div id="split-hud"></div>
+  </section>
+
+  <!-- ROUND FINISH / DRIVER ROTATION -->
+  <section id="finish-overlay" class="hidden">
+    <div class="finish-card">
+      <h2 id="finish-winner">🏆 RED WINS!</h2>
+      <div class="rotate-callout">🔄 PIT STOP ROTATION: Pass the 4 controllers to the next drivers!</div>
+      <div class="podium-list" id="finish-standings"></div>
+      <div class="finish-actions">
+        <button class="btn-secondary" id="btn-finish-rematch">↻ Rematch Same Mode</button>
+        <button class="btn-primary" id="btn-finish-again">🗳️ Vote Next Mode</button>
+      </div>
+    </div>
+  </section>
+
+  <script type="module" src="./src/game.js"></script>
+</body>
+</html>

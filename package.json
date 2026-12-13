@@ -13,26 +13,27 @@
     "node": ">=22"
   },
   "devDependencies": {
-    "vite": "8.0.10",
-    "@vitejs/plugin-react": "6.0.1",
     "@tailwindcss/vite": "4.2.4",
+    "@vitejs/plugin-react": "6.0.1",
+    "autoprefixer": "10.4.27",
     "tailwindcss": "4.2.4",
     "tailwindcss3": "npm:tailwindcss@3.4.17",
-    "autoprefixer": "10.4.27"
+    "vite": "8.0.10"
   },
   "dependencies": {
-    "react": "19.2.5",
-    "react-dom": "19.2.5",
-    "react-router-dom": "7.14.1",
-    "lucide-react": "1.11.0",
     "canvas-confetti": "1.9.4",
     "clsx": "2.1.1",
     "framer-motion": "12.34.0",
-    "tailwind-merge": "3.4.1",
-    "use-sound": "5.0.0",
-    "zustand": "5.0.11",
+    "lucide-react": "1.11.0",
+    "peerjs": "1.5.5",
     "phaser": "3.90.0",
+    "react": "19.2.5",
+    "react-dom": "19.2.5",
+    "react-router-dom": "7.14.1",
     "socket.io-client": "4.8.3",
-    "peerjs": "1.5.5"
+    "tailwind-merge": "3.4.1",
+    "three": "^0.187.0",
+    "use-sound": "5.0.0",
+    "zustand": "5.0.11"
   }
 }

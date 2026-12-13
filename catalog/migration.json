@@ -605,5 +605,16 @@
     "notes": [
       "Balance from Monte Carlo simulation: the last student monster almost always survives until the 16th teacher shot, so the class gets 2 shots per teacher shot (≈50% class chance with 4 monsters). Unit tests cover placement, turn order, reveal-on-hit, footprints and both win conditions."
     ]
+  },
+  "faro-turbo-league": {
+    "source": "/faro-turbo-league/index.html",
+    "privacy": "No student names, rosters or accounts. Only anonymous team slots (RED, BLUE, GREEN, GOLD) and group labels (1A–3C) stored locally in browser localStorage.",
+    "browser": "Headless Chrome smoke-tested on TV 1 (/faro-turbo-league/index.html) and TV 2 (/faro-turbo-league/engineers.html): 4-player WebGL split-screen, 3 modes (Race, Soccer 2v2, King of the Crown), mid-match 3D Pit Stop tire maintenance, and BroadcastChannel Engineer power launcher. Zero console errors or failed requests.",
+    "contentAdapter": "Fixed curriculum-aligned grade banks (1st: be/have got with literal Spanish translations; 2nd: past simple & continuous; 3rd: travel & future).",
+    "offline": "Bundled locally with Three.js via vite-static and offlineBundle; zero external network requests.",
+    "notes": [
+      "Supports up to 4 Xbox / Nintendo Switch controllers via Gamepad API with keyboard and AI Bot fallbacks.",
+      "Optional real Instituto Faro photos can be dropped into fotos_faro/ and listed in fotos_faro/manifest.json."
+    ]
   }
 }
