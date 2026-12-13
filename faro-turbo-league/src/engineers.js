@@ -1,339 +1,350 @@
-import { TEAMS, POWER_LIST, createSyncBus } from './sync.js';
-import { GRADE_BANKS, pickQuestion } from './questions.js';
-import { audio } from './audio.js';
+import { TEAMS, POWER_LIST, createSyncBus } from "./sync.js";
+import { pickQuestion } from "./questions.js";
+import { audio } from "./audio.js";
+
+const KEYS = [
+  ["Q", "W", "E"],
+  ["A", "S", "D"],
+  ["J", "K", "L"],
+  ["I", "O", "P"],
+];
+const CODE_MAP = new Map(
+  KEYS.flatMap((keys, team) =>
+    keys.map((key, choice) => [`Key${key}`, { team, choice }]),
+  ),
+);
+const phases = {
+  lobby: "PILOTS VOTING",
+  countdown: "GET READY",
+  playing: "LIVE",
+  pitstop: "SERVICE REQUIRED",
+  finished: "SWAP DRIVERS",
+};
 
 class EngineerConsole {
   constructor() {
     this.grade = 1;
-    this.activeTeam = 0; // 0..3 rotating turn for Power Engineers
-    this.selectedTarget = null; // null = auto-target leader/rival
-    this.usedQuestions = new Set();
-    this.currentQ = null;
-    this.answeredCorrectly = false;
     this.liveState = null;
-
+    this.lastSeen = 0;
+    this.pending = new Map();
+    this.crews = TEAMS.map(() => ({
+      used: new Set(),
+      question: null,
+      charged: false,
+      feedback: "",
+      power: "boost",
+      target: null,
+      solved: 0,
+      challenge: 0,
+      workStep: 0,
+    }));
     this.sync = createSyncBus((msg) => this.onSync(msg));
-    this.bindUI();
-
-    const snap = this.sync.readLastSnapshot();
-    if (snap) {
-      this.liveState = snap;
-      if (snap.grade) this.grade = snap.grade;
-    }
-    this.sync.send({ type: 'REQUEST_SNAPSHOT' });
-
-    this.loadNextQuestion();
-    this.renderAll();
-  }
-
-  bindUI() {
-    document.querySelectorAll('[data-grade]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        audio.click();
-        this.grade = Number(btn.dataset.grade);
-        this.usedQuestions.clear();
-        this.sync.send({ type: 'SET_GRADE', grade: this.grade });
-        this.loadNextQuestion();
-        this.renderAll();
-      });
-    });
-
-    document.getElementById('btn-console-pit').addEventListener('click', () => {
-      audio.click();
-      this.sync.send({ type: 'TRIGGER_PIT_STOP' });
-    });
-
-    document.getElementById('btn-console-next').addEventListener('click', () => {
-      audio.click();
-      this.advanceTurnAndQuestion();
-    });
-
-    document.getElementById('btn-console-skip').addEventListener('click', () => {
-      audio.click();
-      this.loadNextQuestion();
-      this.renderQuestion();
-    });
-
-    document.getElementById('btn-free-power').addEventListener('click', () => {
-      audio.click();
-      this.answeredCorrectly = true;
-      this.renderQuestion();
-    });
-
-    // Teacher hotkeys on TV 2
-    window.addEventListener('keydown', (e) => {
-      if (e.repeat) return;
-      if (['Digit1', 'Digit2', 'Digit3', 'Digit4'].includes(e.code)) {
-        this.activeTeam = Number(e.code.slice(5)) - 1;
-        audio.click();
-        this.renderTeams();
-        this.renderPowerLauncher();
-      } else if (e.code === 'KeyA' && !this.answeredCorrectly) {
-        this.selectOption(0);
-      } else if (e.code === 'KeyB' && !this.answeredCorrectly) {
-        this.selectOption(1);
-      } else if (e.code === 'KeyC' && !this.answeredCorrectly) {
-        this.selectOption(2);
-      } else if (e.code === 'KeyN' || e.code === 'ArrowRight') {
-        this.advanceTurnAndQuestion();
-      } else if (e.code === 'KeyP') {
-        this.sync.send({ type: 'TRIGGER_PIT_STOP' });
+    this.buildCards();
+    this.crews.forEach((_, i) => this.newQuestion(i));
+    window.addEventListener("keydown", (e) => {
+      if (e.repeat || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
+      const input = CODE_MAP.get(e.code);
+      if (input) {
+        e.preventDefault();
+        this.answer(input.team, input.choice);
       }
     });
-  }
-
-  onSync(msg) {
-    if (msg.type === 'STATE_SNAPSHOT' && msg.state) {
-      const prevGrade = this.grade;
-      this.liveState = msg.state;
-      if (msg.state.grade && msg.state.grade !== prevGrade) {
-        this.grade = msg.state.grade;
-        this.usedQuestions.clear();
-        this.loadNextQuestion();
+    document.getElementById("btn-console-pause").onclick = () =>
+      this.sync.send({
+        type: "CONTROL_ACTION",
+        action: "pause",
+        roundId: this.liveState?.roundId,
+        paused: this.liveState?.paused,
+      });
+    document.getElementById("btn-console-pit").onclick = () =>
+      this.sync.send({
+        type: "TRIGGER_PIT_STOP",
+        roundId: this.liveState?.roundId,
+        phase: this.liveState?.phase,
+      });
+    document.getElementById("btn-console-fullscreen").onclick = () =>
+      document.documentElement.requestFullscreen?.().catch(() => {});
+    window.addEventListener("pointerdown", () => audio.unlock(), {
+      once: true,
+    });
+    this.sync.send({ type: "REQUEST_SNAPSHOT" });
+    setInterval(() => {
+      this.sync.send({ type: "CONSOLE_HELLO" });
+      if (!this.connected()) this.sync.send({ type: "REQUEST_SNAPSHOT" });
+      for (const [id, pending] of this.pending) {
+        if (Date.now() - pending.ts > 2400) {
+          this.pending.delete(id);
+          this.crews[pending.team].feedback =
+            "No confirmation. Charge kept — try again.";
+          this.renderCard(pending.team);
+        }
       }
       this.renderStatus();
-      this.renderTeams();
-      this.renderPitPanel();
-    }
+    }, 1000);
+    if (new URLSearchParams(location.search).has("debug"))
+      window.faroEngineers = this;
   }
-
-  loadNextQuestion() {
-    this.currentQ = pickQuestion(this.grade, this.usedQuestions);
-    this.answeredCorrectly = false;
-    this.lastPickedIdx = null;
-    this.renderQuestion();
+  connected() {
+    return Date.now() - this.lastSeen < 3500;
   }
-
-  advanceTurnAndQuestion() {
-    this.activeTeam = (this.activeTeam + 1) % 4;
-    this.selectedTarget = null;
-    this.loadNextQuestion();
-    this.renderTeams();
-    this.renderPowerLauncher();
+  canPlay() {
+    return (
+      this.connected() &&
+      this.liveState?.phase === "playing" &&
+      !this.liveState.paused
+    );
   }
-
-  selectOption(idx) {
-    if (!this.currentQ || this.answeredCorrectly) return;
-    this.lastPickedIdx = idx;
-    if (idx === this.currentQ.answer) {
-      this.answeredCorrectly = true;
-      audio.shield();
-
-      // If TV 1 is currently in PIT STOP, answering correctly lets Engineers instantly finish tires!
-      if (this.liveState?.phase === 'pitstop') {
-        this.sync.send({ type: 'ENGINEER_PIT_BOOST', teamId: this.activeTeam });
-      }
-    } else {
-      audio.bump();
-    }
-    this.renderQuestion();
-  }
-
-  firePower(powerId) {
-    const team = TEAMS[this.activeTeam];
-    this.sync.send({
-      type: 'ENGINEER_POWER',
-      fromTeam: team.id,
-      powerId,
-      targetTeam: this.selectedTarget,
+  buildCards() {
+    document.getElementById("crew-grid").innerHTML = TEAMS.map(
+      (team, i) => `
+      <section class="crew-card" id="crew-${i}" style="--team:${team.color}">
+        <header class="crew-header"><span class="crew-number">0${i + 1}</span><div><h2>${team.name} CREW</h2><span class="car-status">Waiting for pilot</span></div><span class="crew-credit">0 CHARGES SENT</span></header>
+        <div class="mission-label"></div><div class="mission-content"></div>
+        <div class="crew-feedback" role="status"></div>
+        <div class="equipment"><label>LOADOUT <select aria-label="${team.name} power">${POWER_LIST.map((p) => `<option value="${p.id}">${p.icon} ${p.name}</option>`).join("")}</select></label><label>TARGET <select aria-label="${team.name} target"><option value="">Leading rival</option>${TEAMS.filter(
+          (t) => t.id !== i,
+        )
+          .map((t) => `<option value="${t.id}">${t.name}</option>`)
+          .join("")}</select></label></div>
+        <div class="crew-actions"><button class="send-power">SEND BOOST</button><button class="swap-question" title="New challenge">↻</button></div>
+      </section>`,
+    ).join("");
+    TEAMS.forEach((_, i) => {
+      const card = document.getElementById(`crew-${i}`);
+      const selects = card.querySelectorAll("select");
+      selects[0].onchange = (e) => {
+        e.target.blur();
+        this.crews[i].power = e.target.value;
+        this.renderCard(i);
+      };
+      selects[1].onchange = (e) => {
+        e.target.blur();
+        this.crews[i].target =
+          e.target.value === "" ? null : Number(e.target.value);
+      };
+      card.querySelector(".send-power").onclick = () => this.fire(i);
+      card.querySelector(".swap-question").onclick = () => {
+        if (!this.isPending(i)) {
+          this.newQuestion(i);
+        }
+      };
+      card.querySelector(".mission-content").onclick = (e) => {
+        const b = e.target.closest("[data-answer]");
+        if (b) this.answer(i, Number(b.dataset.answer));
+      };
     });
-    audio.boost();
-    this.advanceTurnAndQuestion();
   }
-
-  renderAll() {
-    document.querySelectorAll('[data-grade]').forEach((b) => {
-      b.classList.toggle('active', Number(b.dataset.grade) === this.grade);
-    });
+  newQuestion(team) {
+    const c = this.crews[team];
+    c.question = pickQuestion(this.grade, c.used);
+    c.charged = false;
+    c.feedback = "";
+    c.wrong = -1;
+    c.challenge++;
+    c.workStep = 0;
+    c.workshop = c.challenge % 3 === 0;
+    c.sequence = Array.from({ length: 4 }, () => Math.floor(Math.random() * 3));
+    this.renderCard(team);
+  }
+  onSync(msg) {
+    if (msg.type === "COMMAND_RESULT") {
+      const pending = this.pending.get(msg.requestId);
+      if (!pending) return;
+      this.pending.delete(msg.requestId);
+      const c = this.crews[pending.team];
+      if (msg.accepted) {
+        if (pending.kind === "power") {
+          c.solved++;
+          this.newQuestion(pending.team);
+          c.feedback = "DELIVERED → PILOT EQUIPPED";
+          audio.boost();
+        } else {
+          c.feedback = "SOCKET LOCKED";
+          audio.wrench();
+        }
+      } else c.feedback = msg.reason || "Arena is not ready. Try again.";
+      this.renderCard(pending.team);
+    }
+    if (msg.type !== "STATE_SNAPSHOT" || !msg.state) return;
+    const old = this.liveState;
+    this.liveState = msg.state;
+    this.lastSeen = Date.now();
+    if (
+      this.grade !== msg.state.grade ||
+      (old?.roundId && old.roundId !== msg.state.roundId)
+    ) {
+      this.grade = msg.state.grade;
+      this.pending.clear();
+      this.crews.forEach((c, i) => {
+        c.used.clear();
+        c.challenge = 0;
+        c.solved = 0;
+        this.newQuestion(i);
+      });
+    }
     this.renderStatus();
-    this.renderTeams();
-    this.renderPitPanel();
-    this.renderQuestion();
+    this.crews.forEach((_, i) => this.renderCard(i));
   }
-
-  renderStatus() {
-    const el = document.getElementById('live-status-pill');
-    const s = this.liveState;
-    if (!s) {
-      el.textContent = 'Waiting for TV 1 Arena...';
+  isPending(team) {
+    return [...this.pending.values()].some((p) => p.team === team);
+  }
+  send(team, kind, payload) {
+    const requestId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    this.pending.set(requestId, { team, kind, ts: Date.now() });
+    this.sync.send({ ...payload, requestId, roundId: this.liveState.roundId });
+    this.renderCard(team);
+  }
+  answer(team, idx) {
+    if (this.isPending(team) || !this.connected() || this.liveState?.paused)
+      return;
+    const c = this.crews[team],
+      car = this.liveState?.cars[team];
+    if (this.liveState?.phase === "pitstop" && car?.pitActive) {
+      this.send(team, "pit", {
+        type: "ENGINEER_PIT_INPUT",
+        teamId: team,
+        choice: idx,
+        bolt: car.pitBolts,
+      });
       return;
     }
-    const mins = Math.floor((s.timeLeft || 0) / 60);
-    const secs = String((s.timeLeft || 0) % 60).padStart(2, '0');
-    const timeLabel = s.durationSec > 0 ? `${mins}:${secs}` : '∞';
-    el.textContent = `${s.groupName || ''} · ${s.modeId?.toUpperCase()} · ${s.phase?.toUpperCase()} · ${timeLabel}`;
-  }
-
-  renderTeams() {
-    const wrap = document.getElementById('team-strip');
-    wrap.innerHTML = '';
-    const cars = this.liveState?.cars || [];
-    TEAMS.forEach((team, idx) => {
-      const car = cars[idx];
-      const card = document.createElement('div');
-      card.className = `team-card ${idx === this.activeTeam ? 'active-turn' : ''}`;
-      card.style.setProperty('--team-color', team.color);
-
-      let status = 'Ready';
-      if (car) {
-        const flags = [];
-        if (car.frozen) flags.push('❄️ FROZEN');
-        if (car.reversed) flags.push('🔄 REVERSED');
-        if (car.boosted) flags.push('⚡ BOOST');
-        if (car.shielded) flags.push('🛡️ SHIELD');
-        if (car.pitActive) flags.push(`🔧 PIT ${car.pitBolts}/4`);
-        status = flags.length ? flags.join(' · ') : `${car.points} pts`;
-      }
-
-      card.innerHTML = `
-        <div class="team-head">
-          <span class="team-badge" style="background:${team.color}">[${idx + 1}] ${team.name}</span>
-          <span class="team-turn-tag">${idx === this.activeTeam ? '★ ACTIVE TURN' : ''}</span>
-        </div>
-        <div class="team-meta">${status}</div>
-      `;
-      card.onclick = () => {
+    if (!this.canPlay()) return;
+    if (c.charged) {
+      this.fire(team);
+      return;
+    }
+    if (c.workshop) {
+      if (idx === c.sequence[c.workStep]) {
+        c.workStep++;
+        c.feedback = "GOOD CONNECTION";
         audio.click();
-        this.activeTeam = idx;
-        this.selectedTarget = null;
-        this.renderTeams();
-        this.renderPowerLauncher();
-      };
-      wrap.appendChild(card);
-    });
-  }
-
-  renderPitPanel() {
-    const panel = document.getElementById('pit-panel');
-    const grid = document.getElementById('pit-grid');
-    const inPit = this.liveState?.phase === 'pitstop';
-    panel.classList.toggle('hidden', !inPit);
-    if (!inPit) return;
-
-    const cars = this.liveState?.cars || [];
-    grid.innerHTML = '';
-    TEAMS.forEach((team, idx) => {
-      const car = cars[idx] || { pitActive: true, pitBolts: 0 };
-      const box = document.createElement('div');
-      box.className = 'pit-team-box';
-      box.style.borderColor = team.color;
-      const tires = [0, 1, 2, 3].map((t) => (t < car.pitBolts ? '🛞' : '⚪')).join('');
-      box.innerHTML = `
-        <strong style="color:${team.color}">${team.name} ENGINEERS</strong>
-        <div class="pit-tires">${tires}</div>
-        <div class="pit-btn-row">
-          <button class="btn-bolt" style="background:#ffc928;color:#051120" ${!car.pitActive ? 'disabled' : ''}>🔧 +1 Tire</button>
-          <button class="btn-insta" style="background:#22e58a;color:#051120" ${!car.pitActive ? 'disabled' : ''}>⚡ Finish!</button>
-        </div>
-      `;
-      box.querySelector('.btn-bolt').onclick = () => {
-        audio.wrench();
-        this.sync.send({ type: 'ENGINEER_PIT_BOLT', teamId: idx });
-      };
-      box.querySelector('.btn-insta').onclick = () => {
-        audio.pitDone();
-        this.sync.send({ type: 'ENGINEER_PIT_BOOST', teamId: idx });
-      };
-      grid.appendChild(box);
-    });
-  }
-
-  renderQuestion() {
-    const bank = GRADE_BANKS[this.grade] || GRADE_BANKS[1];
-    const team = TEAMS[this.activeTeam];
-    document.getElementById('q-meta-left').textContent = `${bank.label} · ${bank.topic}`;
-    document.getElementById('q-meta-right').innerHTML = `ANSWERING: <span style="color:${team.color}">${team.name} ENGINEERS</span>`;
-
-    const q = this.currentQ;
-    document.getElementById('q-prompt').textContent = q.prompt;
-
-    const litEl = document.getElementById('q-literal');
-    if (q.literal) {
-      litEl.textContent = q.literal;
-      litEl.classList.remove('hidden');
+      } else {
+        c.workStep = 0;
+        c.feedback = "Wrong wire. Start the sequence again.";
+        audio.bump();
+      }
+      if (c.workStep === 4) {
+        c.charged = true;
+        c.feedback = "CIRCUIT COMPLETE · SEND YOUR POWER";
+      }
+    } else if (idx === c.question.answer) {
+      c.charged = true;
+      c.feedback = `CORRECT · ${c.question.explain}`;
+      audio.shield();
     } else {
-      litEl.classList.add('hidden');
+      c.wrong = idx;
+      c.feedback = "Try another answer. Talk with your crew.";
+      audio.bump();
     }
-
-    const optWrap = document.getElementById('q-options');
-    optWrap.innerHTML = '';
-    const keys = ['A', 'B', 'C'];
-    q.options.forEach((opt, idx) => {
-      const btn = document.createElement('button');
-      btn.className = 'opt-btn';
-      if (this.answeredCorrectly && idx === q.answer) btn.classList.add('correct');
-      if (this.lastPickedIdx === idx && idx !== q.answer) btn.classList.add('wrong');
-      btn.innerHTML = `<span class="opt-key">${keys[idx]}</span><span>${opt}</span>`;
-      btn.onclick = () => this.selectOption(idx);
-      optWrap.appendChild(btn);
-    });
-
-    const fb = document.getElementById('q-feedback');
-    if (this.answeredCorrectly) {
-      fb.className = 'feedback-bar ok';
-      fb.textContent = `✓ Correct! ${q.explain} — Choose a power to launch onto TV 1!`;
-    } else if (this.lastPickedIdx !== null && this.lastPickedIdx !== q.answer) {
-      fb.className = 'feedback-bar err';
-      fb.textContent = `✗ Try again! Hint: ${q.explain}`;
-    } else {
-      fb.className = 'feedback-bar hidden';
-    }
-
-    this.renderPowerLauncher();
+    this.renderCard(team);
   }
-
-  renderPowerLauncher() {
-    const launcher = document.getElementById('power-launcher');
-    launcher.classList.toggle('hidden', !this.answeredCorrectly);
-    if (!this.answeredCorrectly) return;
-
-    const team = TEAMS[this.activeTeam];
-    document.getElementById('launcher-title').innerHTML =
-      `⚡ POWER UNLOCKED FOR <span style="color:${team.color}">${team.name}</span> — Pick a power to fire LIVE!`;
-
-    // Rival target selector
-    const targetRow = document.getElementById('target-row');
-    targetRow.innerHTML = '<span>Attack target (for Freeze / Reverse):</span>';
-
-    const autoBtn = document.createElement('button');
-    autoBtn.className = `target-btn ${this.selectedTarget === null ? 'active' : ''}`;
-    autoBtn.textContent = '🎯 Auto (Leader)';
-    autoBtn.onclick = () => {
-      this.selectedTarget = null;
-      this.renderPowerLauncher();
-    };
-    targetRow.appendChild(autoBtn);
-
-    TEAMS.forEach((t) => {
-      if (t.id === this.activeTeam) return;
-      const btn = document.createElement('button');
-      btn.className = `target-btn ${this.selectedTarget === t.id ? 'active' : ''}`;
-      btn.style.borderColor = t.color;
-      btn.style.color = t.color;
-      btn.textContent = t.name;
-      btn.onclick = () => {
-        this.selectedTarget = t.id;
-        this.renderPowerLauncher();
-      };
-      targetRow.appendChild(btn);
+  fire(team) {
+    const c = this.crews[team];
+    if (!this.canPlay() || !c.charged || this.isPending(team)) return;
+    this.send(team, "power", {
+      type: "ENGINEER_POWER",
+      fromTeam: team,
+      powerId: c.power,
+      targetTeam: c.target,
     });
-
-    // 5 Power Buttons
-    const pGrid = document.getElementById('power-grid');
-    pGrid.innerHTML = '';
-    POWER_LIST.forEach((p) => {
-      const btn = document.createElement('button');
-      btn.className = 'power-btn';
-      btn.style.borderColor = p.color;
-      btn.innerHTML = `
-        <span class="p-ico">${p.icon}</span>
-        <span class="p-name" style="color:${p.color}">${p.name}</span>
-        <span class="p-desc">${p.short}</span>
-      `;
-      btn.onclick = () => this.firePower(p.id);
-      pGrid.appendChild(btn);
-    });
+  }
+  renderStatus() {
+    const s = this.liveState,
+      online = this.connected();
+    document.getElementById("live-status-pill").textContent = online
+      ? `${s.groupName} · ${s.paused ? "PAUSED" : phases[s.phase] || s.phase}`
+      : "ARENA DISCONNECTED";
+    document
+      .getElementById("live-status-pill")
+      .classList.toggle("offline", !online);
+    document.getElementById("connection-guide").hidden = online;
+    document.getElementById("console-clock").textContent = s?.durationSec
+      ? `${Math.floor(s.timeLeft / 60)}:${String(s.timeLeft % 60).padStart(2, "0")}`
+      : "∞";
+    document.getElementById("btn-console-pause").textContent = s?.paused
+      ? "Resume"
+      : "Pause";
+    const pit = document.getElementById("btn-console-pit");
+    pit.textContent = s?.phase === "pitstop" ? "Release all" : "Pit stop";
+    pit.disabled =
+      !online || s?.paused || !["pitstop", "playing"].includes(s?.phase);
+    document.body.classList.toggle("service-mode", s?.phase === "pitstop");
+    document.body.classList.toggle("offline", !online);
+  }
+  renderCard(i) {
+    const c = this.crews[i],
+      s = this.liveState,
+      car = s?.cars?.[i],
+      card = document.getElementById(`crew-${i}`);
+    const inPit = s?.phase === "pitstop" && car?.pitActive;
+    const waiting = this.isPending(i),
+      active = this.connected() && !s?.paused;
+    card.classList.toggle("charged", c.charged);
+    card.classList.toggle("in-pit", !!inPit);
+    card.querySelector(".car-status").textContent = car
+      ? `${s.modeId === "soccer" ? s.soccerScore.blue + "–" + s.soccerScore.orange + " · " : car.rank ? "#" + car.rank + " · " : ""}${car.frozen ? "FROZEN" : car.boosted ? "TURBO" : car.pitActive ? "IN SERVICE" : car.heldPower ? car.heldPower.toUpperCase() + " READY" : Math.round(car.speed || 0) + " KM/H"}`
+      : "Waiting for pilot";
+    card.querySelector(".crew-credit").textContent = `${c.solved} SENT`;
+    card.querySelector(".mission-label").textContent = inPit
+      ? `SERVICE BAY / TIRE ${car.pitBolts + 1} OF 4`
+      : c.workshop
+        ? "WORKSHOP / CONNECT THE CIRCUIT"
+        : `ENGLISH LAB / GRADE ${this.grade}`;
+    const disabled = waiting || !active || (!inPit && !this.canPlay());
+    let html = "";
+    if (inPit) {
+      const expected = car.pitChoices?.[car.pitBolts] ?? 0;
+      html = `<div class="socket-row">${[0, 1, 2, 3].map((n) => `<span class="socket ${n < car.pitBolts ? "done" : n === car.pitBolts ? "current" : ""}">${n < car.pitBolts ? "✓" : n + 1}</span>`).join("")}</div><h3>Fit socket <em>${expected + 1}</em></h3><p class="literal">Match the socket. Your driver can help with the wheel bolts.</p>`;
+      html += this.options(
+        i,
+        ["SOCKET 1", "SOCKET 2", "SOCKET 3"],
+        disabled,
+        expected,
+      );
+    } else if (c.charged) {
+      html = `<div class="charged-display"><span>POWER READY</span><h3>${POWER_LIST.find((p) => p.id === c.power).name}</h3><p>Press ${KEYS[i].join(" / ")} or SEND to equip your pilot.</p></div>`;
+    } else if (c.workshop) {
+      html =
+        `<h3>Connect the wires in order.</h3><div class="wire-sequence">${c.sequence.map((v, n) => `<span class="${n < c.workStep ? "done" : n === c.workStep ? "current" : ""}">${KEYS[i][v]}</span>`).join("")}</div>` +
+        this.options(i, ["LEFT WIRE", "MIDDLE WIRE", "RIGHT WIRE"], disabled);
+    } else if (c.question) {
+      html =
+        `<h3>${c.question.prompt}</h3><p class="literal">${c.question.literal || "Choose the correct answer together."}</p>` +
+        this.options(i, c.question.options, disabled);
+    }
+    const content = card.querySelector(".mission-content");
+    if (c.lastMarkup !== html) {
+      content.innerHTML = html;
+      c.lastMarkup = html;
+    }
+    card.querySelector(".crew-feedback").textContent = waiting
+      ? "SENDING…"
+      : s?.paused
+        ? "PAUSED · WAIT FOR YOUR TEACHER"
+        : c.feedback;
+    const send = card.querySelector(".send-power");
+    send.disabled = !c.charged || !this.canPlay() || waiting;
+    send.textContent = `SEND ${POWER_LIST.find((p) => p.id === c.power).name} →`;
+    card.querySelector(".swap-question").disabled = waiting || inPit;
+    const selects = card.querySelectorAll("select");
+    selects.forEach((el) => (el.disabled = waiting || inPit));
+    for (const option of selects[1].options) {
+      if (option.value !== "")
+        option.disabled =
+          s?.modeId === "soccer" &&
+          TEAMS[Number(option.value)].side === TEAMS[i].side;
+    }
+    if (
+      s?.modeId === "soccer" &&
+      c.target !== null &&
+      TEAMS[c.target].side === TEAMS[i].side
+    ) {
+      c.target = null;
+      selects[1].value = "";
+    }
+  }
+  options(i, labels, disabled, highlight = -1) {
+    return `<div class="crew-options">${labels.map((label, n) => `<button data-answer="${n}" ${disabled ? "disabled" : ""} class="${n === highlight ? "highlight" : ""} ${this.crews[i].wrong === n ? "wrong" : ""}"><kbd>${KEYS[i][n]}</kbd><span>${label}</span></button>`).join("")}</div>`;
   }
 }
-
 new EngineerConsole();

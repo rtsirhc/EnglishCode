@@ -3,45 +3,93 @@
 
 const KEY_MAPS = [
   // Player 1: WASD + E (power) + Space/Q (brake/action)
-  { up: 'KeyW', down: 'KeyS', left: 'KeyA', right: 'KeyD', power: 'KeyE', actionA: 'KeyE', actionB: 'KeyQ', actionX: 'KeyR' },
+  {
+    up: "KeyW",
+    down: "KeyS",
+    left: "KeyA",
+    right: "KeyD",
+    power: "KeyE",
+    actionA: "KeyE",
+    actionB: "KeyQ",
+    actionX: "KeyR",
+  },
   // Player 2: Arrows + ShiftRight (power) + Enter
-  { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', power: 'ShiftRight', actionA: 'Enter', actionB: 'Slash', actionX: 'Period' },
+  {
+    up: "ArrowUp",
+    down: "ArrowDown",
+    left: "ArrowLeft",
+    right: "ArrowRight",
+    power: "ShiftRight",
+    actionA: "Enter",
+    actionB: "Slash",
+    actionX: "Period",
+  },
   // Player 3: IJKL + O
-  { up: 'KeyI', down: 'KeyK', left: 'KeyJ', right: 'KeyL', power: 'KeyO', actionA: 'KeyO', actionB: 'KeyU', actionX: 'KeyP' },
+  {
+    up: "KeyI",
+    down: "KeyK",
+    left: "KeyJ",
+    right: "KeyL",
+    power: "KeyO",
+    actionA: "KeyO",
+    actionB: "KeyU",
+    actionX: "KeyH",
+  },
   // Player 4: Numpad 8456 + Numpad0
-  { up: 'Numpad8', down: 'Numpad5', left: 'Numpad4', right: 'Numpad6', power: 'Numpad0', actionA: 'Numpad0', actionB: 'NumpadEnter', actionX: 'NumpadAdd' },
+  {
+    up: "Numpad8",
+    down: "Numpad5",
+    left: "Numpad4",
+    right: "Numpad6",
+    power: "Numpad0",
+    actionA: "Numpad0",
+    actionB: "NumpadEnter",
+    actionX: "NumpadAdd",
+  },
 ];
 
 export class InputManager {
   constructor() {
     this.keys = new Set();
+    this.pressedKeyEdges = new Set();
     this.prevButtons = [new Map(), new Map(), new Map(), new Map()];
     this.padAssignments = [null, null, null, null]; // gamepad.index per player slot
-    this.padNames = ['', '', '', ''];
+    this.padNames = ["", "", "", ""];
 
-    window.addEventListener('keydown', (e) => {
-      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
-        if (document.activeElement?.tagName !== 'INPUT') e.preventDefault();
+    window.addEventListener("keydown", (e) => {
+      if (
+        ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(
+          e.code,
+        )
+      ) {
+        if (document.activeElement?.tagName !== "INPUT") e.preventDefault();
       }
       this.keys.add(e.code);
+      if (!e.repeat) this.pressedKeyEdges.add(e.code);
     });
-    window.addEventListener('keyup', (e) => {
+    window.addEventListener("keyup", (e) => {
       this.keys.delete(e.code);
     });
-    window.addEventListener('blur', () => {
+    window.addEventListener("blur", () => {
       this.keys.clear();
+      this.pressedKeyEdges.clear();
     });
   }
 
   _refreshAssignments() {
-    const pads = navigator.getGamepads ? Array.from(navigator.getGamepads()).filter(Boolean) : [];
+    const pads = navigator.getGamepads
+      ? Array.from(navigator.getGamepads()).filter(Boolean)
+      : [];
     const activeIndices = new Set(pads.map((p) => p.index));
 
     // Remove disconnected pads
     for (let s = 0; s < 4; s++) {
-      if (this.padAssignments[s] !== null && !activeIndices.has(this.padAssignments[s])) {
+      if (
+        this.padAssignments[s] !== null &&
+        !activeIndices.has(this.padAssignments[s])
+      ) {
         this.padAssignments[s] = null;
-        this.padNames[s] = '';
+        this.padNames[s] = "";
       }
     }
 
@@ -58,14 +106,24 @@ export class InputManager {
     return pads;
   }
 
-  _shortPadName(id = '') {
+  _shortPadName(id = "") {
     const lower = id.toLowerCase();
-    if (lower.includes('xbox') || lower.includes('045e')) return 'Xbox';
-    if (lower.includes('joy-con') && lower.includes('(l)')) return 'Joy-Con L';
-    if (lower.includes('joy-con') && lower.includes('(r)')) return 'Joy-Con R';
-    if (lower.includes('pro controller') || lower.includes('nintendo') || lower.includes('057e')) return 'Switch';
-    if (lower.includes('dualsense') || lower.includes('dualshock') || lower.includes('054c')) return 'PlayStation';
-    return 'Gamepad';
+    if (lower.includes("xbox") || lower.includes("045e")) return "Xbox";
+    if (lower.includes("joy-con") && lower.includes("(l)")) return "Joy-Con L";
+    if (lower.includes("joy-con") && lower.includes("(r)")) return "Joy-Con R";
+    if (
+      lower.includes("pro controller") ||
+      lower.includes("nintendo") ||
+      lower.includes("057e")
+    )
+      return "Switch";
+    if (
+      lower.includes("dualsense") ||
+      lower.includes("dualshock") ||
+      lower.includes("054c")
+    )
+      return "PlayStation";
+    return "Gamepad";
   }
 
   getConnectedSummary() {
@@ -73,7 +131,7 @@ export class InputManager {
     return this.padAssignments.map((idx, slot) => ({
       slot,
       connected: idx !== null,
-      name: this.padNames[slot] || 'Keyboard / Bot',
+      name: this.padNames[slot] || "Keyboard / Bot",
     }));
   }
 
@@ -82,9 +140,9 @@ export class InputManager {
     if (padIdx === null || !navigator.getGamepads) return;
     const pad = navigator.getGamepads()[padIdx];
     const actuator = pad?.vibrationActuator;
-    if (actuator && typeof actuator.playEffect === 'function') {
+    if (actuator && typeof actuator.playEffect === "function") {
       actuator
-        .playEffect('dual-rumble', {
+        .playEffect("dual-rumble", {
           startDelay: 0,
           duration: durationMs,
           weakMagnitude: Math.min(1, Math.max(0, weak)),
@@ -107,14 +165,27 @@ export class InputManager {
     let btnX = false;
     let btnY = false;
     let usePower = false;
+    let drift = this.keys.has(km.actionB);
     let dpadX = 0;
     let dpadY = 0;
 
     // Keyboard input
-    if (this.keys.has(km.left)) { steer -= 1; dpadX -= 1; }
-    if (this.keys.has(km.right)) { steer += 1; dpadX += 1; }
-    if (this.keys.has(km.up)) { throttle += 1; dpadY -= 1; }
-    if (this.keys.has(km.down)) { throttle -= 1; dpadY += 1; }
+    if (this.keys.has(km.left)) {
+      steer -= 1;
+      dpadX -= 1;
+    }
+    if (this.keys.has(km.right)) {
+      steer += 1;
+      dpadX += 1;
+    }
+    if (this.keys.has(km.up)) {
+      throttle += 1;
+      dpadY -= 1;
+    }
+    if (this.keys.has(km.down)) {
+      throttle -= 1;
+      dpadY += 1;
+    }
     if (this.keys.has(km.actionA)) btnA = true;
     if (this.keys.has(km.actionB)) btnB = true;
     if (this.keys.has(km.actionX)) btnX = true;
@@ -133,8 +204,14 @@ export class InputManager {
       const dRight = pad.buttons[15]?.pressed;
       const dUp = pad.buttons[12]?.pressed;
       const dDown = pad.buttons[13]?.pressed;
-      if (dLeft) { steer = -1; dpadX = -1; }
-      if (dRight) { steer = 1; dpadX = 1; }
+      if (dLeft) {
+        steer = -1;
+        dpadX = -1;
+      }
+      if (dRight) {
+        steer = 1;
+        dpadX = 1;
+      }
       if (dUp) dpadY = -1;
       if (dDown) dpadY = 1;
       if (ax0 < -0.55) dpadX = -1;
@@ -165,7 +242,8 @@ export class InputManager {
       btnB = btnB || bPressed;
       btnX = btnX || xPressed;
       btnY = btnY || yPressed;
-      usePower = usePower || xPressed || yPressed || lb || rb || bPressed;
+      usePower = usePower || xPressed || rb;
+      drift = drift || lb || bPressed;
     }
 
     const prev = this.prevButtons[slot];
@@ -175,22 +253,31 @@ export class InputManager {
       return Boolean(val) && !was;
     };
 
+    const keyEdge = (code) => {
+      const down = this.pressedKeyEdges.has(code);
+      return down;
+    };
+    const pressedA = keyEdge(km.actionA),
+      pressedB = keyEdge(km.actionB),
+      pressedX = keyEdge(km.actionX),
+      pressedPower = keyEdge(km.power);
+    for (const code of Object.values(km)) this.pressedKeyEdges.delete(code);
     return {
       steer: Math.max(-1, Math.min(1, steer)),
       throttle: Math.max(-1, Math.min(1, throttle)),
+      drift,
       btnA,
       btnB,
       btnX,
       btnY,
-      justA: edge('A', btnA),
-      justB: edge('B', btnB),
-      justX: edge('X', btnX),
-      justY: edge('Y', btnY),
-      justPower: edge('PWR', usePower),
-      justLeft: edge('DL', dpadX < 0),
-      justRight: edge('DR', dpadX > 0),
-      anyJustPressed:
-        edge('ANY', btnA || btnB || btnX || btnY),
+      justA: edge("A", btnA) || pressedA,
+      justB: edge("B", btnB) || pressedB,
+      justX: edge("X", btnX) || pressedX,
+      justY: edge("Y", btnY),
+      justPower: edge("PWR", usePower) || pressedPower,
+      justLeft: edge("DL", dpadX < 0),
+      justRight: edge("DR", dpadX > 0),
+      anyJustPressed: edge("ANY", btnA || btnB || btnX || btnY),
     };
   }
 }

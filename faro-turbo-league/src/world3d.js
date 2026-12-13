@@ -1,13 +1,24 @@
-import * as THREE from 'three';
-import { TEAMS } from './sync.js';
+import * as THREE from "three";
+import { TEAMS } from "./sync.js";
+import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
+import {
+  buildCampus,
+  buildSky,
+  addCircuitFurniture,
+  batchStatic,
+  pavingTexture,
+  addSchoolHall,
+} from "./campus.js";
+import { addKartDetails, contactShadow, createFootball } from "./effects.js";
+import crestUrl from "./assets/faro-crest.jpg";
 
 // ---------- Procedural Canvas Textures (zero external assets required) ----------
 
 function makeCanvasTexture(w, h, drawFn, repeatX = 1, repeatY = 1) {
-  const c = document.createElement('canvas');
+  const c = document.createElement("canvas");
   c.width = w;
   c.height = h;
-  const ctx = c.getContext('2d');
+  const ctx = c.getContext("2d");
   drawFn(ctx, w, h);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -21,25 +32,29 @@ function makeCanvasTexture(w, h, drawFn, repeatX = 1, repeatY = 1) {
 }
 
 function makeAsphaltTexture() {
-  return makeCanvasTexture(
-    256,
-    256,
-    (ctx, w, h) => {
-      ctx.fillStyle = '#1b2232';
-      ctx.fillRect(0, 0, w, h);
-      for (let i = 0; i < 1600; i++) {
-        const v = 22 + Math.floor(Math.random() * 24);
-        ctx.fillStyle = `rgb(${v},${v + 6},${v + 18})`;
-        ctx.fillRect(Math.random() * w, Math.random() * h, 2, 2);
-      }
-      // Subtle edge curbing hints
-      ctx.fillStyle = 'rgba(255,255,255,0.08)';
-      ctx.fillRect(0, 0, 8, h);
-      ctx.fillRect(w - 8, 0, 8, h);
-    },
-    1,
-    1
-  );
+  return makeCanvasTexture(512, 256, (ctx, w, h) => {
+    const surface = ctx.createLinearGradient(0, 0, w, 0);
+    for (const [at, c] of [
+      [0, "#363f4f"],
+      [0.12, "#555e69"],
+      [0.28, "#474e59"],
+      [0.5, "#606972"],
+      [0.72, "#474e59"],
+      [0.88, "#555e69"],
+      [1, "#363f4f"],
+    ])
+      surface.addColorStop(at, c);
+    ctx.fillStyle = surface;
+    ctx.fillRect(0, 0, w, h);
+    for (let i = 0; i < 12500; i++) {
+      ctx.fillStyle = i % 2 ? "#ffffff13" : "#0d1a2a18";
+      ctx.fillRect(Math.random() * w, Math.random() * h, 1.5, 1.5);
+    }
+    ctx.fillStyle = "#f5efdb";
+    for (const x of [10, w - 16]) ctx.fillRect(x, 0, 6, h);
+    ctx.fillStyle = "#fff6dca8";
+    ctx.fillRect(253, 40, 6, 85);
+  });
 }
 
 function makeCheckeredTexture() {
@@ -47,7 +62,7 @@ function makeCheckeredTexture() {
     const s = 16;
     for (let y = 0; y < h; y += s) {
       for (let x = 0; x < w; x += s) {
-        ctx.fillStyle = ((x / s + y / s) % 2 === 0) ? '#ffffff' : '#121824';
+        ctx.fillStyle = (x / s + y / s) % 2 === 0 ? "#ffffff" : "#121824";
         ctx.fillRect(x, y, s, s);
       }
     }
@@ -56,10 +71,10 @@ function makeCheckeredTexture() {
 
 function makeNotebookTexture() {
   return makeCanvasTexture(512, 512, (ctx, w, h) => {
-    ctx.fillStyle = '#fcf8ec';
+    ctx.fillStyle = "#fcf8ec";
     ctx.fillRect(0, 0, w, h);
     // Ruled blue lines
-    ctx.strokeStyle = '#9ec5e6';
+    ctx.strokeStyle = "#9ec5e6";
     ctx.lineWidth = 2;
     for (let y = 52; y < h; y += 34) {
       ctx.beginPath();
@@ -68,53 +83,53 @@ function makeNotebookTexture() {
       ctx.stroke();
     }
     // Red margin
-    ctx.strokeStyle = '#e56b6f';
+    ctx.strokeStyle = "#e56b6f";
     ctx.lineWidth = 3;
     ctx.beginPath();
     ctx.moveTo(64, 0);
     ctx.lineTo(64, h);
     ctx.stroke();
     // Spiral holes
-    ctx.fillStyle = '#253147';
+    ctx.fillStyle = "#253147";
     for (let y = 30; y < h; y += 44) {
       ctx.beginPath();
       ctx.arc(24, y, 10, 0, Math.PI * 2);
       ctx.fill();
     }
     // Real Faro English notes!
-    ctx.fillStyle = '#1d3557';
-    ctx.font = 'bold 28px sans-serif';
-    ctx.fillText('ENGLISH · INSTITUTO FARO', 84, 42);
-    ctx.font = '24px sans-serif';
-    ctx.fillStyle = '#2b5876';
-    ctx.fillText('1st: She has got curly hair.', 84, 114);
-    ctx.fillText('2nd: I was drawing when...', 84, 182);
-    ctx.fillText('3rd: We are going to travel!', 84, 250);
+    ctx.fillStyle = "#1d3557";
+    ctx.font = "bold 28px sans-serif";
+    ctx.fillText("ENGLISH · INSTITUTO FARO", 84, 42);
+    ctx.font = "24px sans-serif";
+    ctx.fillStyle = "#2b5876";
+    ctx.fillText("1st: She has got curly hair.", 84, 114);
+    ctx.fillText("2nd: I was drawing when...", 84, 182);
+    ctx.fillText("3rd: We are going to travel!", 84, 250);
     // Boost arrow drawn in highlighter
-    ctx.fillStyle = '#ff9f1c';
-    ctx.font = 'bold 42px sans-serif';
-    ctx.fillText('JUMP RAMP  ▲▲▲', 92, 390);
+    ctx.fillStyle = "#ff9f1c";
+    ctx.font = "bold 42px sans-serif";
+    ctx.fillText("JUMP RAMP  ▲▲▲", 92, 390);
   });
 }
 
 function makeChalkboardTexture() {
   return makeCanvasTexture(512, 256, (ctx, w, h) => {
-    ctx.fillStyle = '#183d32';
+    ctx.fillStyle = "#183d32";
     ctx.fillRect(0, 0, w, h);
-    ctx.strokeStyle = '#9b6b3e';
+    ctx.strokeStyle = "#9b6b3e";
     ctx.lineWidth = 18;
     ctx.strokeRect(9, 9, w - 18, h - 18);
-    ctx.fillStyle = '#edf6f0';
-    ctx.font = 'bold 34px sans-serif';
-    ctx.fillText('INSTITUTO FARO · ENGLISH', 36, 66);
-    ctx.fillStyle = '#a8f0d8';
-    ctx.font = '24px sans-serif';
-    ctx.fillText('• be / have got   (1st Grade)', 42, 118);
-    ctx.fillText('• was / were + -ing   (2nd Grade)', 42, 158);
-    ctx.fillText('• will / going to   (3rd Grade)', 42, 198);
-    ctx.fillStyle = '#ffd166';
-    ctx.font = 'bold 22px sans-serif';
-    ctx.fillText('SALTILLO, COAHUILA', 36, 232);
+    ctx.fillStyle = "#edf6f0";
+    ctx.font = "bold 34px sans-serif";
+    ctx.fillText("INSTITUTO FARO · ENGLISH", 36, 66);
+    ctx.fillStyle = "#a8f0d8";
+    ctx.font = "24px sans-serif";
+    ctx.fillText("• be / have got   (1st Grade)", 42, 118);
+    ctx.fillText("• was / were + -ing   (2nd Grade)", 42, 158);
+    ctx.fillText("• will / going to   (3rd Grade)", 42, 198);
+    ctx.fillStyle = "#ffd166";
+    ctx.font = "bold 22px sans-serif";
+    ctx.fillText("SALTILLO, COAHUILA", 36, 232);
   });
 }
 
@@ -123,11 +138,11 @@ function makeTurfTexture() {
     const stripes = 8;
     const sw = w / stripes;
     for (let i = 0; i < stripes; i++) {
-      ctx.fillStyle = i % 2 === 0 ? '#114d3d' : '#155c49';
+      ctx.fillStyle = i % 2 === 0 ? "#114d3d" : "#155c49";
       ctx.fillRect(i * sw, 0, sw, h);
     }
     // Crisp stadium lines
-    ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+    ctx.strokeStyle = "rgba(255,255,255,0.75)";
     ctx.lineWidth = 5;
     ctx.strokeRect(14, 14, w - 28, h - 28);
     ctx.beginPath();
@@ -141,25 +156,25 @@ function makeTurfTexture() {
     ctx.strokeRect(14, h * 0.27, 74, h * 0.46);
     ctx.strokeRect(w - 88, h * 0.27, 74, h * 0.46);
     // Center emblem
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
-    ctx.font = 'bold 42px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('FARO', w / 2, h / 2);
+    ctx.fillStyle = "rgba(255, 255, 255, 0.22)";
+    ctx.font = "bold 42px sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("FARO", w / 2, h / 2);
   });
 }
 
 function makeBoostPadTexture() {
   return makeCanvasTexture(128, 256, (ctx, w, h) => {
-    ctx.fillStyle = '#0d1829';
+    ctx.fillStyle = "#0d1829";
     ctx.fillRect(0, 0, w, h);
-    const colors = ['#00f5d4', '#29b6ff', '#ffc928'];
+    const colors = ["#00f5d4", "#29b6ff", "#ffc928"];
     for (let i = 0; i < 3; i++) {
       const y = 36 + i * 74;
       ctx.strokeStyle = colors[i];
       ctx.lineWidth = 16;
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
       ctx.beginPath();
       ctx.moveTo(22, y + 36);
       ctx.lineTo(w / 2, y);
@@ -169,7 +184,13 @@ function makeBoostPadTexture() {
   });
 }
 
-function makeBannerTexture(title, subtitle, bg1 = '#0c1d36', bg2 = '#17385c', accent = '#29b6ff') {
+function makeBannerTexture(
+  title,
+  subtitle,
+  bg1 = "#0c1d36",
+  bg2 = "#17385c",
+  accent = "#29b6ff",
+) {
   return makeCanvasTexture(512, 192, (ctx, w, h) => {
     const grad = ctx.createLinearGradient(0, 0, w, h);
     grad.addColorStop(0, bg1);
@@ -179,13 +200,13 @@ function makeBannerTexture(title, subtitle, bg1 = '#0c1d36', bg2 = '#17385c', ac
     ctx.strokeStyle = accent;
     ctx.lineWidth = 10;
     ctx.strokeRect(8, 8, w - 16, h - 16);
-    ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 54px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "bold 54px sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
     ctx.fillText(title, w / 2, h * 0.42);
     ctx.fillStyle = accent;
-    ctx.font = 'bold 28px sans-serif';
+    ctx.font = "bold 28px sans-serif";
     ctx.fillText(subtitle, w / 2, h * 0.76);
   });
 }
@@ -194,7 +215,7 @@ function makeBannerTexture(title, subtitle, bg1 = '#0c1d36', bg2 = '#17385c', ac
 let photoManifestPromise = null;
 function getPhotoManifest() {
   if (!photoManifestPromise) {
-    photoManifestPromise = fetch('./fotos_faro/manifest.json')
+    photoManifestPromise = fetch("./fotos_faro/manifest.json")
       .then((r) => (r.ok ? r.json() : { photos: {} }))
       .catch(() => ({ photos: {} }));
   }
@@ -206,7 +227,7 @@ function tryLoadOptionalPhoto(material, key) {
     const filename = data?.photos?.[key];
     if (!filename) return;
     const img = new Image();
-    img.crossOrigin = 'anonymous';
+    img.crossOrigin = "anonymous";
     img.onload = () => {
       const tex = new THREE.Texture(img);
       tex.colorSpace = THREE.SRGBColorSpace;
@@ -223,23 +244,23 @@ function tryLoadOptionalPhoto(material, key) {
 // ---------- Race Track Spline & Geometry ----------
 
 export const TRACK_WAYPOINTS = [
-  new THREE.Vector3(0, 0, 56),      // Start/Finish Straight (Faro Entrance Arch)
-  new THREE.Vector3(44, 0, 56),     // Sweep towards Classroom
-  new THREE.Vector3(74, 0, 32),     // Giant Pencil Hairpin
-  new THREE.Vector3(72, 0, -18),    // Giant Desk Straight
-  new THREE.Vector3(46, 0, -56),    // Giant Chalkboard Corner
-  new THREE.Vector3(0, 0, -64),     // Back Straight (Notebook Ramp!)
-  new THREE.Vector3(-48, 0, -52),   // Zapaliname Turn
-  new THREE.Vector3(-76, 0, -14),   // Patio Chicane
-  new THREE.Vector3(-64, 0, 30),    // Farito Lighthouse Bend
-  new THREE.Vector3(-36, 0, 54),    // Final Corner to Finish
+  new THREE.Vector3(0, 0, 56), // Start/Finish Straight (Faro Entrance Arch)
+  new THREE.Vector3(44, 0, 56), // Sweep towards Classroom
+  new THREE.Vector3(74, 0, 32), // Giant Pencil Hairpin
+  new THREE.Vector3(72, 0, -18), // Giant Desk Straight
+  new THREE.Vector3(46, 0, -56), // Giant Chalkboard Corner
+  new THREE.Vector3(0, 0, -64), // Back Straight (Notebook Ramp!)
+  new THREE.Vector3(-48, 0, -52), // Zapaliname Turn
+  new THREE.Vector3(-76, 0, -14), // Patio Chicane
+  new THREE.Vector3(-64, 0, 30), // Farito Lighthouse Bend
+  new THREE.Vector3(-36, 0, 54), // Final Corner to Finish
 ];
 
 export const TRACK_WIDTH = 17;
 export const TRACK_HALF_WIDTH = TRACK_WIDTH / 2;
 
 export function createTrackCurve() {
-  return new THREE.CatmullRomCurve3(TRACK_WAYPOINTS, true, 'catmullrom', 0.45);
+  return new THREE.CatmullRomCurve3(TRACK_WAYPOINTS, true, "catmullrom", 0.45);
 }
 
 // ---------- 3D Landmarks: Instituto Faro & Saltillo ----------
@@ -250,23 +271,27 @@ function buildFaritoLighthouse() {
   // Base pedestal with glowing ring
   const base = new THREE.Mesh(
     new THREE.CylinderGeometry(6.8, 7.8, 2.2, 16),
-    new THREE.MeshStandardMaterial({ color: 0x1e2c42, roughness: 0.6, metalness: 0.2 })
+    new THREE.MeshStandardMaterial({
+      color: 0x1e2c42,
+      roughness: 0.6,
+      metalness: 0.2,
+    }),
   );
   base.position.y = 1.1;
   group.add(base);
 
   const ring = new THREE.Mesh(
     new THREE.TorusGeometry(7.2, 0.32, 8, 28),
-    new THREE.MeshBasicMaterial({ color: 0x35b8ba })
+    new THREE.MeshBasicMaterial({ color: 0x35b8ba }),
   );
   ring.rotation.x = Math.PI / 2;
   ring.position.y = 2.2;
   group.add(ring);
 
-  // Mint-teal tapered lighthouse body (Farito mascot colors!)
+  // White lighthouse and red bands from the verified Instituto Faro crest.
   const body = new THREE.Mesh(
     new THREE.CylinderGeometry(3.4, 5.4, 15, 16),
-    new THREE.MeshStandardMaterial({ color: 0x62d6c4, roughness: 0.45 })
+    new THREE.MeshStandardMaterial({ color: 0xf6edda, roughness: 0.45 }),
   );
   body.position.y = 9.7;
   group.add(body);
@@ -274,34 +299,56 @@ function buildFaritoLighthouse() {
   // Cream stripe near bottom
   const stripe = new THREE.Mesh(
     new THREE.CylinderGeometry(4.85, 5.2, 2.4, 16),
-    new THREE.MeshStandardMaterial({ color: 0xfff5de, roughness: 0.5 })
+    new THREE.MeshStandardMaterial({ color: 0xfff5de, roughness: 0.5 }),
   );
   stripe.position.y = 4.5;
   group.add(stripe);
 
-  // Cute Farito face on both front & back so players see it from every side!
-  const faceMat = new THREE.MeshBasicMaterial({ color: 0x173749 });
-  const blushMat = new THREE.MeshBasicMaterial({ color: 0xf591ad });
-  [1, -1].forEach((dir) => {
-    [-1.2, 1.2].forEach((ex) => {
-      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.45, 10, 10), faceMat);
-      eye.position.set(ex, 11.4, dir * 4.1);
-      group.add(eye);
-      const blush = new THREE.Mesh(new THREE.SphereGeometry(0.35, 8, 8), blushMat);
-      blush.scale.set(1.4, 0.7, 0.4);
-      blush.position.set(ex * 1.65, 10.3, dir * 4.25);
-      group.add(blush);
-    });
-    const smile = new THREE.Mesh(new THREE.TorusGeometry(0.75, 0.16, 8, 16, Math.PI), faceMat);
-    smile.rotation.z = Math.PI;
-    smile.position.set(0, 10.3, dir * 4.28);
-    group.add(smile);
+  const redBandMat = new THREE.MeshStandardMaterial({
+    color: 0x9e3340,
+    roughness: 0.65,
   });
+  for (const y of [5.5, 7, 8.5]) {
+    const radius = 5.4 - ((y - 2.2) / 15) * 2 + 0.035;
+    const band = new THREE.Mesh(
+      new THREE.CylinderGeometry(radius - 0.04, radius + 0.04, 0.32, 24),
+      redBandMat,
+    );
+    band.position.y = y;
+    group.add(band);
+  }
+  const door = new THREE.Mesh(
+    new THREE.BoxGeometry(1.4, 2.7, 0.2),
+    new THREE.MeshStandardMaterial({ color: 0x26313d }),
+  );
+  door.position.set(0, 3.6, 5.2);
+  group.add(door);
+  const railingMat = new THREE.MeshStandardMaterial({
+    color: 0x26313d,
+    metalness: 0.4,
+    roughness: 0.4,
+  });
+  for (let i = 0; i < 14; i++) {
+    const a = (i / 14) * Math.PI * 2;
+    const pole = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.075, 0.075, 1.8, 6),
+      railingMat,
+    );
+    pole.position.set(Math.cos(a) * 4.1, 18.6, Math.sin(a) * 4.1);
+    group.add(pole);
+  }
+  const balconyRail = new THREE.Mesh(
+    new THREE.TorusGeometry(4.1, 0.1, 6, 32),
+    railingMat,
+  );
+  balconyRail.rotation.x = Math.PI / 2;
+  balconyRail.position.y = 19.5;
+  group.add(balconyRail);
 
-  // Coral collar balcony
+  // Lantern balcony
   const collar = new THREE.Mesh(
     new THREE.CylinderGeometry(4.2, 4.2, 1.1, 16),
-    new THREE.MeshStandardMaterial({ color: 0xfc7188, roughness: 0.4 })
+    new THREE.MeshStandardMaterial({ color: 0x26313d, roughness: 0.4 }),
   );
   collar.position.y = 17.5;
   group.add(collar);
@@ -309,38 +356,42 @@ function buildFaritoLighthouse() {
   // Glowing golden lantern glass
   const lantern = new THREE.Mesh(
     new THREE.CylinderGeometry(3.1, 3.1, 3.6, 12),
-    new THREE.MeshBasicMaterial({ color: 0xffe07d })
+    new THREE.MeshBasicMaterial({ color: 0xffe07d }),
   );
   lantern.position.y = 19.8;
   group.add(lantern);
 
-  // Coral dome roof + spire
+  // Dark lantern roof + spire
   const roof = new THREE.Mesh(
     new THREE.ConeGeometry(4.1, 4.2, 16),
-    new THREE.MeshStandardMaterial({ color: 0xfc7188, roughness: 0.35 })
+    new THREE.MeshStandardMaterial({ color: 0x26313d, roughness: 0.35 }),
   );
   roof.position.y = 23.6;
   group.add(roof);
 
   const spire = new THREE.Mesh(
     new THREE.SphereGeometry(0.95, 12, 12),
-    new THREE.MeshBasicMaterial({ color: 0xffd166 })
+    new THREE.MeshBasicMaterial({ color: 0xffd166 }),
   );
   spire.position.y = 26.1;
   group.add(spire);
 
   // Rotating twin volumetric light beams
   const beamPivot = new THREE.Group();
+  beamPivot.userData.dynamic = true;
   beamPivot.position.y = 19.8;
   const beamMat = new THREE.MeshBasicMaterial({
-    color: 0xb2faed,
+    color: 0xc3ecff,
     transparent: true,
     opacity: 0.18,
     depthWrite: false,
     side: THREE.DoubleSide,
   });
   [-1, 1].forEach((dir) => {
-    const beam = new THREE.Mesh(new THREE.ConeGeometry(7.5, 42, 14, 1, true), beamMat);
+    const beam = new THREE.Mesh(
+      new THREE.ConeGeometry(7.5, 42, 14, 1, true),
+      beamMat,
+    );
     beam.rotation.z = dir * (Math.PI / 2 - 0.14);
     beam.position.x = dir * 21;
     beam.position.y = -2.8;
@@ -357,20 +408,36 @@ function buildFaroStartArch(x, z, rotY = 0) {
   g.position.set(x, 0, z);
   g.rotation.y = rotY;
 
-  const pillarMat = new THREE.MeshStandardMaterial({ color: 0x1c2b44, roughness: 0.4, metalness: 0.3 });
+  const pillarMat = new THREE.MeshStandardMaterial({
+    color: 0x1c2b44,
+    roughness: 0.4,
+    metalness: 0.3,
+  });
   const neonMat = new THREE.MeshBasicMaterial({ color: 0x29b6ff });
 
   [-10.5, 10.5].forEach((px) => {
-    const pillar = new THREE.Mesh(new THREE.BoxGeometry(2.2, 14, 2.2), pillarMat);
+    const pillar = new THREE.Mesh(
+      new THREE.BoxGeometry(2.2, 14, 2.2),
+      pillarMat,
+    );
     pillar.position.set(px, 7, 0);
     g.add(pillar);
-    const strip = new THREE.Mesh(new THREE.BoxGeometry(0.45, 13.5, 2.35), neonMat);
+    const strip = new THREE.Mesh(
+      new THREE.BoxGeometry(0.45, 13.5, 2.35),
+      neonMat,
+    );
     strip.position.set(px, 7, 0);
     g.add(strip);
   });
 
   // Main overhead marquee billboard
-  const bannerTex = makeBannerTexture('INSTITUTO FARO', 'GRAND PRIX · SALTILLO', '#091a33', '#12335c', '#29b6ff');
+  const bannerTex = makeBannerTexture(
+    "INSTITUTO FARO",
+    "GRAND PRIX · SALTILLO",
+    "#091a33",
+    "#12335c",
+    "#29b6ff",
+  );
   const bannerMat = new THREE.MeshStandardMaterial({
     map: bannerTex,
     emissive: 0x112233,
@@ -378,10 +445,15 @@ function buildFaroStartArch(x, z, rotY = 0) {
     emissiveIntensity: 0.55,
     roughness: 0.4,
   });
-  tryLoadOptionalPhoto(bannerMat, 'fachada.jpg');
+  tryLoadOptionalPhoto(bannerMat, "fachada.jpg");
 
   const board = new THREE.Mesh(new THREE.BoxGeometry(23.5, 5.2, 1.4), [
-    pillarMat, pillarMat, pillarMat, pillarMat, bannerMat, bannerMat,
+    pillarMat,
+    pillarMat,
+    pillarMat,
+    pillarMat,
+    bannerMat,
+    bannerMat,
   ]);
   board.position.set(0, 12.2, 0);
   g.add(board);
@@ -391,7 +463,7 @@ function buildFaroStartArch(x, z, rotY = 0) {
   [-3.2, 0, 3.2].forEach((lx) => {
     const bulb = new THREE.Mesh(
       new THREE.SphereGeometry(0.85, 12, 12),
-      new THREE.MeshBasicMaterial({ color: 0x334155 })
+      new THREE.MeshBasicMaterial({ color: 0x334155 }),
     );
     bulb.position.set(lx, 8.9, 0.8);
     g.add(bulb);
@@ -407,12 +479,27 @@ function buildGiantDesk(x, z, rotY = 0) {
   g.position.set(x, 0, z);
   g.rotation.y = rotY;
 
-  const legMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.6, roughness: 0.35 });
-  const topMat = new THREE.MeshStandardMaterial({ color: 0xd49a5a, roughness: 0.65 });
+  const legMat = new THREE.MeshStandardMaterial({
+    color: 0x475569,
+    metalness: 0.6,
+    roughness: 0.35,
+  });
+  const topMat = new THREE.MeshStandardMaterial({
+    color: 0xd49a5a,
+    roughness: 0.65,
+  });
 
   // 4 tall legs clearing the 17-unit-wide track!
-  [[-12, -7], [12, -7], [-12, 7], [12, 7]].forEach(([lx, lz]) => {
-    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.65, 13.5, 10), legMat);
+  [
+    [-12, -7],
+    [12, -7],
+    [-12, 7],
+    [12, 7],
+  ].forEach(([lx, lz]) => {
+    const leg = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.65, 0.65, 13.5, 10),
+      legMat,
+    );
     leg.position.set(lx, 6.75, lz);
     g.add(leg);
   });
@@ -424,7 +511,7 @@ function buildGiantDesk(x, z, rotY = 0) {
   // Giant open book on top of the desk
   const book = new THREE.Mesh(
     new THREE.BoxGeometry(7.5, 1.2, 5.5),
-    new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.5 })
+    new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.5 }),
   );
   book.position.set(-5, 15.1, 1);
   book.rotation.y = 0.25;
@@ -440,14 +527,14 @@ function buildGiantPencil(x, z, rotY = 0, length = 18) {
 
   const shaft = new THREE.Mesh(
     new THREE.CylinderGeometry(1.1, 1.1, length, 6),
-    new THREE.MeshStandardMaterial({ color: 0xf4b400, roughness: 0.5 })
+    new THREE.MeshStandardMaterial({ color: 0xf4b400, roughness: 0.5 }),
   );
   shaft.rotation.z = Math.PI / 2;
   g.add(shaft);
 
   const wood = new THREE.Mesh(
     new THREE.ConeGeometry(1.1, 3.2, 6),
-    new THREE.MeshStandardMaterial({ color: 0xe9c899, roughness: 0.7 })
+    new THREE.MeshStandardMaterial({ color: 0xe9c899, roughness: 0.7 }),
   );
   wood.rotation.z = -Math.PI / 2;
   wood.position.x = length / 2 + 1.6;
@@ -455,7 +542,7 @@ function buildGiantPencil(x, z, rotY = 0, length = 18) {
 
   const tip = new THREE.Mesh(
     new THREE.ConeGeometry(0.38, 1.1, 6),
-    new THREE.MeshStandardMaterial({ color: 0x1e293b })
+    new THREE.MeshStandardMaterial({ color: 0x1e293b }),
   );
   tip.rotation.z = -Math.PI / 2;
   tip.position.x = length / 2 + 2.75;
@@ -463,7 +550,11 @@ function buildGiantPencil(x, z, rotY = 0, length = 18) {
 
   const ferrule = new THREE.Mesh(
     new THREE.CylinderGeometry(1.14, 1.14, 1.4, 10),
-    new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.7, roughness: 0.25 })
+    new THREE.MeshStandardMaterial({
+      color: 0xcbd5e1,
+      metalness: 0.7,
+      roughness: 0.25,
+    }),
   );
   ferrule.rotation.z = Math.PI / 2;
   ferrule.position.x = -length / 2 - 0.7;
@@ -471,7 +562,7 @@ function buildGiantPencil(x, z, rotY = 0, length = 18) {
 
   const eraser = new THREE.Mesh(
     new THREE.CylinderGeometry(1.08, 1.08, 2.0, 10),
-    new THREE.MeshStandardMaterial({ color: 0xf472b6, roughness: 0.65 })
+    new THREE.MeshStandardMaterial({ color: 0xf472b6, roughness: 0.65 }),
   );
   eraser.rotation.z = Math.PI / 2;
   eraser.position.x = -length / 2 - 2.3;
@@ -492,10 +583,18 @@ function buildGiantChalkboard(x, z, rotY = 0) {
     emissiveIntensity: 0.4,
     roughness: 0.7,
   });
-  tryLoadOptionalPhoto(faceMat, 'salon.jpg');
-  const sideMat = new THREE.MeshStandardMaterial({ color: 0x7c4d25, roughness: 0.7 });
+  tryLoadOptionalPhoto(faceMat, "salon.jpg");
+  const sideMat = new THREE.MeshStandardMaterial({
+    color: 0x7c4d25,
+    roughness: 0.7,
+  });
   const board = new THREE.Mesh(new THREE.BoxGeometry(28, 14, 1.2), [
-    sideMat, sideMat, sideMat, sideMat, faceMat, faceMat,
+    sideMat,
+    sideMat,
+    sideMat,
+    sideMat,
+    faceMat,
+    faceMat,
   ]);
   board.position.y = 10.5;
   g.add(board);
@@ -513,14 +612,21 @@ function buildBillboard(x, z, rotY, title, subtitle, accent, photoFile = null) {
   g.position.set(x, 0, z);
   g.rotation.y = rotY;
 
-  const poleMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.5, roughness: 0.4 });
+  const poleMat = new THREE.MeshStandardMaterial({
+    color: 0x334155,
+    metalness: 0.5,
+    roughness: 0.4,
+  });
   [-5.5, 5.5].forEach((px) => {
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 9, 8), poleMat);
+    const pole = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.45, 0.45, 9, 8),
+      poleMat,
+    );
     pole.position.set(px, 4.5, 0);
     g.add(pole);
   });
 
-  const tex = makeBannerTexture(title, subtitle, '#0b1528', '#152b4a', accent);
+  const tex = makeBannerTexture(title, subtitle, "#0b1528", "#152b4a", accent);
   const mat = new THREE.MeshStandardMaterial({
     map: tex,
     emissive: 0x101c30,
@@ -531,79 +637,17 @@ function buildBillboard(x, z, rotY, title, subtitle, accent, photoFile = null) {
   if (photoFile) tryLoadOptionalPhoto(mat, photoFile);
 
   const panel = new THREE.Mesh(new THREE.BoxGeometry(15, 6.2, 0.7), [
-    poleMat, poleMat, poleMat, poleMat, mat, mat,
+    poleMat,
+    poleMat,
+    poleMat,
+    poleMat,
+    mat,
+    mat,
   ]);
   panel.position.y = 8.4;
   g.add(panel);
   return g;
 }
-
-function buildSaltilloSkyline(scene) {
-  // 3D Sierra de Zapaliname & Cerro del Pueblo encircling the horizon
-  const mountainGroup = new THREE.Group();
-  const radius = 175;
-  const count = 26;
-  const colors = [0x151e38, 0x1b2444, 0x24284e, 0x2d2a52];
-
-  for (let i = 0; i < count; i++) {
-    const angle = (i / count) * Math.PI * 2;
-    const isZapaliname = i % 5 === 0 || i === 1 || i === 2;
-    const height = isZapaliname ? 44 + (i % 3) * 14 : 22 + (i % 4) * 8;
-    const baseR = isZapaliname ? 34 : 24;
-    const peak = new THREE.Mesh(
-      new THREE.ConeGeometry(baseR, height, 5),
-      new THREE.MeshStandardMaterial({
-        color: colors[i % colors.length],
-        roughness: 0.92,
-        flatShading: true,
-      })
-    );
-    peak.position.set(
-      Math.cos(angle) * radius,
-      height / 2 - 4,
-      Math.sin(angle) * radius
-    );
-    peak.rotation.y = i * 0.7;
-    mountainGroup.add(peak);
-  }
-  scene.add(mountainGroup);
-
-  // Twilight glowing sunset band along the horizon
-  const horizonGlow = new THREE.Mesh(
-    new THREE.CylinderGeometry(195, 195, 42, 32, 1, true),
-    new THREE.MeshBasicMaterial({
-      color: 0xff7b54,
-      transparent: true,
-      opacity: 0.14,
-      side: THREE.BackSide,
-      depthWrite: false,
-    })
-  );
-  horizonGlow.position.y = 14;
-  scene.add(horizonGlow);
-
-  // Starfield overhead
-  const starPositions = [];
-  for (let i = 0; i < 240; i++) {
-    const theta = Math.random() * Math.PI * 2;
-    const phi = Math.random() * Math.PI * 0.42;
-    const r = 185;
-    starPositions.push(
-      r * Math.sin(phi) * Math.cos(theta),
-      26 + r * Math.cos(phi) * 0.65,
-      r * Math.sin(phi) * Math.sin(theta)
-    );
-  }
-  const starGeo = new THREE.BufferGeometry();
-  starGeo.setAttribute('position', new THREE.Float32BufferAttribute(starPositions, 3));
-  const stars = new THREE.Points(
-    starGeo,
-    new THREE.PointsMaterial({ color: 0xe2f1ff, size: 1.4, sizeAttenuation: true })
-  );
-  scene.add(stars);
-}
-
-// ---------- Stylized 3D Micro-Racer Car + VFX + Animated Pit Stop Lift ----------
 
 export function createCarMesh(teamIndex) {
   const team = TEAMS[teamIndex];
@@ -613,7 +657,9 @@ export function createCarMesh(teamIndex) {
   const bodyGroup = new THREE.Group();
   root.add(bodyGroup);
 
-  const paintMat = new THREE.MeshStandardMaterial({
+  const paintMat = new THREE.MeshPhysicalMaterial({
+    clearcoat: 1,
+    clearcoatRoughness: 0.19,
     color: team.hex,
     roughness: 0.28,
     metalness: 0.35,
@@ -623,40 +669,64 @@ export function createCarMesh(teamIndex) {
     roughness: 0.5,
     metalness: 0.4,
   });
-  const glassMat = new THREE.MeshStandardMaterial({
-    color: 0xa5f3fc,
-    emissive: 0x0ea5e9,
-    emissiveIntensity: 0.25,
-    roughness: 0.15,
-    metalness: 0.6,
-  });
 
   // Main sporty chassis
-  const chassis = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.72, 4.3), paintMat);
+  const chassis = new THREE.Mesh(
+    new RoundedBoxGeometry(2.3, 0.72, 4.3, 3, 0.23),
+    paintMat,
+  );
   chassis.position.y = 0.78;
   bodyGroup.add(chassis);
 
   // Nose wedge
-  const nose = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.42, 1.3), paintMat);
+  const nose = new THREE.Mesh(
+    new RoundedBoxGeometry(2.05, 0.42, 1.3, 3, 0.17),
+    paintMat,
+  );
   nose.position.set(0, 0.62, 2.25);
   nose.rotation.x = 0.14;
   bodyGroup.add(nose);
 
-  // Cockpit cabin
-  const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.68, 1.95), glassMat);
-  cabin.position.set(0, 1.32, -0.2);
-  bodyGroup.add(cabin);
+  // Open cockpit with a helmeted driver and race livery.
+  addKartDetails(bodyGroup, team);
 
   // Rear GT spoiler wing
-  const wing = new THREE.Mesh(new THREE.BoxGeometry(2.55, 0.16, 0.62), paintMat);
+  const wing = new THREE.Mesh(
+    new RoundedBoxGeometry(2.55, 0.16, 0.62, 2, 0.065),
+    paintMat,
+  );
   wing.position.set(0, 1.56, -1.95);
+  wing.rotation.x = 0.13;
   bodyGroup.add(wing);
   [-0.8, 0.8].forEach((sx) => {
-    const strut = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.55, 0.3), darkMat);
+    const strut = new THREE.Mesh(
+      new THREE.BoxGeometry(0.14, 0.55, 0.3),
+      darkMat,
+    );
     strut.position.set(sx, 1.28, -1.9);
     bodyGroup.add(strut);
   });
 
+  // A low splitter, side pods and wing end plates create a layered silhouette.
+  function panel(x, y, z, w, h, d, mat) {
+    const part = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 1, 0.06), mat);
+    part.position.set(x, y, z);
+    bodyGroup.add(part);
+    return part;
+  }
+  panel(0, 0.36, 2.69, 2.45, 0.13, 0.69, darkMat);
+  panel(0, 0.65, 2.875, 0.9, 0.22, 0.11, darkMat);
+  panel(0, 0.49, -2.08, 2.1, 0.28, 0.34, darkMat);
+  for (const side of [-1, 1]) {
+    panel(side * 1.29, 0.75, 0, 0.52, 0.55, 1.42, paintMat);
+    panel(side * 1.45, 0.66, 0, 0.25, 0.23, 1.24, darkMat);
+    panel(side * 1.22, 0.42, 0.06, 0.72, 0.17, 1.48, darkMat);
+    panel(side * 1.09, 0.58, 2.67, 0.13, 0.49, 0.57, paintMat).rotation.x =
+      0.23;
+    panel(side * 0.69, 1.17, -1.43, 0.55, 0.16, 0.53, darkMat);
+    for (let n = 0; n < 3; n++)
+      panel(side * 0.69, 1.27, -1.58 + 0.15 * n, 0.48, 0.075, 0.056, paintMat);
+  }
   // Glowing headlights & taillights
   const headMat = new THREE.MeshBasicMaterial({ color: 0xfef9c3 });
   const tailMat = new THREE.MeshBasicMaterial({ color: 0xff2e4c });
@@ -669,27 +739,41 @@ export function createCarMesh(teamIndex) {
     bodyGroup.add(tl);
   });
 
-  // Under-glow neon plate (looks awesome in dark classroom!)
-  const underglow = new THREE.Mesh(
-    new THREE.PlaneGeometry(2.7, 4.8),
-    new THREE.MeshBasicMaterial({
-      color: team.hex,
-      transparent: true,
-      opacity: 0.35,
-      depthWrite: false,
-    })
-  );
-  underglow.rotation.x = -Math.PI / 2;
-  underglow.position.y = 0.08;
-  root.add(underglow);
+  batchStatic(bodyGroup);
+  const shadow = contactShadow();
+  root.add(shadow);
 
   // 4 detachable/spinning wheels (slide outward during Pit Stop!)
-  const wheelGeo = new THREE.CylinderGeometry(0.55, 0.55, 0.42, 14);
+  const wheelGeo = new THREE.CylinderGeometry(0.59, 0.59, 0.58, 24);
   wheelGeo.rotateZ(Math.PI / 2);
-  const rimGeo = new THREE.CylinderGeometry(0.3, 0.3, 0.46, 10);
+  const rimGeo = new THREE.CylinderGeometry(0.35, 0.35, 0.61, 16);
   rimGeo.rotateZ(Math.PI / 2);
-  const tireMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.85 });
-  const rimMat = new THREE.MeshBasicMaterial({ color: team.hex });
+  const tireMat = new THREE.MeshStandardMaterial({
+    color: 0x111827,
+    roughness: 0.85,
+  });
+  const spokes = makeCanvasTexture(128, 128, (ctx) => {
+    ctx.fillStyle = "#e5ebf1";
+    ctx.fillRect(0, 0, 128, 128);
+    ctx.translate(64, 64);
+    ctx.fillStyle = "#223445";
+    ctx.beginPath();
+    ctx.arc(0, 0, 55, 0, Math.PI * 2);
+    ctx.fill();
+    for (let i = 0; i < 7; i++) {
+      ctx.rotate((2 * Math.PI) / 7);
+      ctx.fillStyle = "#e7f6ff";
+      ctx.fillRect(-6, 15, 12, 44);
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(-6, 21, 3, 32);
+    }
+  });
+  const rimMat = new THREE.MeshStandardMaterial({
+    map: spokes,
+    color: 0xf8faff,
+    metalness: 0.36,
+    roughness: 0.28,
+  });
 
   const wheelHome = [
     [-1.25, 0.55, 1.35],
@@ -702,6 +786,12 @@ export function createCarMesh(teamIndex) {
     wg.position.set(wx, wy, wz);
     wg.add(new THREE.Mesh(wheelGeo, tireMat));
     wg.add(new THREE.Mesh(rimGeo, rimMat));
+    const hub = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.16, 0.16, 0.63, 8),
+      paintMat,
+    );
+    hub.rotation.z = Math.PI / 2;
+    wg.add(hub);
     wg.userData.home = new THREE.Vector3(wx, wy, wz);
     wg.userData.side = Math.sign(wx);
     bodyGroup.add(wg);
@@ -711,11 +801,21 @@ export function createCarMesh(teamIndex) {
   // Hydraulic Pit Stop Jack Stand (hidden until Pit Stop!)
   const pitJack = new THREE.Group();
   pitJack.visible = false;
-  const jackMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0x713f12, emissiveIntensity: 0.5 });
-  const jackBase = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.16, 3.8), jackMat);
+  const jackMat = new THREE.MeshStandardMaterial({
+    color: 0xfacc15,
+    emissive: 0x713f12,
+    emissiveIntensity: 0.5,
+  });
+  const jackBase = new THREE.Mesh(
+    new THREE.BoxGeometry(2.8, 0.16, 3.8),
+    jackMat,
+  );
   jackBase.position.y = 0.08;
   pitJack.add(jackBase);
-  const jackColumn = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.55, 1.4, 10), jackMat);
+  const jackColumn = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.45, 0.55, 1.4, 10),
+    jackMat,
+  );
   jackColumn.position.y = 0.7;
   pitJack.add(jackColumn);
   root.add(pitJack);
@@ -723,9 +823,16 @@ export function createCarMesh(teamIndex) {
   // Power VFX: Boost flames
   const boostGroup = new THREE.Group();
   boostGroup.visible = false;
-  const flameMat = new THREE.MeshBasicMaterial({ color: 0xffa600, transparent: true, opacity: 0.88 });
+  const flameMat = new THREE.MeshBasicMaterial({
+    color: 0xffa600,
+    transparent: true,
+    opacity: 0.88,
+  });
   [-0.55, 0.55].forEach((fx) => {
-    const flame = new THREE.Mesh(new THREE.ConeGeometry(0.32, 1.8, 8), flameMat);
+    const flame = new THREE.Mesh(
+      new THREE.ConeGeometry(0.32, 1.8, 8),
+      flameMat,
+    );
     flame.rotation.x = -Math.PI / 2;
     flame.position.set(fx, 0.68, -3.0);
     boostGroup.add(flame);
@@ -742,7 +849,7 @@ export function createCarMesh(teamIndex) {
       transparent: true,
       opacity: 0.52,
       roughness: 0.1,
-    })
+    }),
   );
   iceBlock.position.y = 1.15;
   iceBlock.visible = false;
@@ -751,7 +858,7 @@ export function createCarMesh(teamIndex) {
   // Power VFX: Reverse Warning Ring
   const reverseRing = new THREE.Mesh(
     new THREE.TorusGeometry(1.45, 0.16, 8, 20),
-    new THREE.MeshBasicMaterial({ color: 0xc76bff })
+    new THREE.MeshBasicMaterial({ color: 0xc76bff }),
   );
   reverseRing.rotation.x = Math.PI / 2;
   reverseRing.position.y = 2.45;
@@ -766,7 +873,7 @@ export function createCarMesh(teamIndex) {
       transparent: true,
       opacity: 0.26,
       wireframe: true,
-    })
+    }),
   );
   shieldDome.position.y = 1.1;
   shieldDome.visible = false;
@@ -775,7 +882,11 @@ export function createCarMesh(teamIndex) {
   // Power VFX: Shockwave Expanding Ring
   const shockRing = new THREE.Mesh(
     new THREE.TorusGeometry(2.2, 0.35, 8, 28),
-    new THREE.MeshBasicMaterial({ color: 0xff6b35, transparent: true, opacity: 0.9 })
+    new THREE.MeshBasicMaterial({
+      color: 0xff6b35,
+      transparent: true,
+      opacity: 0.9,
+    }),
   );
   shockRing.rotation.x = Math.PI / 2;
   shockRing.position.y = 0.7;
@@ -799,6 +910,7 @@ export function createCarMesh(teamIndex) {
   root.add(sparks);
 
   root.userData = {
+    shadow,
     bodyGroup,
     wheels,
     pitJack,
@@ -810,6 +922,9 @@ export function createCarMesh(teamIndex) {
     crownGroup,
     sparks,
   };
+  root.traverse((o) => {
+    if (o.isMesh && !o.material?.transparent) o.castShadow = true;
+  });
   return root;
 }
 
@@ -822,7 +937,10 @@ export function buildCrownMesh(scale = 1) {
     metalness: 0.7,
     roughness: 0.2,
   });
-  const base = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 0.95, 0.65, 8), gold);
+  const base = new THREE.Mesh(
+    new THREE.CylinderGeometry(1.15, 0.95, 0.65, 8),
+    gold,
+  );
   g.add(base);
   for (let i = 0; i < 5; i++) {
     const a = (i / 5) * Math.PI * 2;
@@ -855,7 +973,22 @@ export function buildModeWorld(scene, modeId) {
 
   // Shared campus ground plane
   const groundMat = new THREE.MeshStandardMaterial({
-    color: 0x0b1220,
+    map: makeCanvasTexture(
+      512,
+      512,
+      (ctx, w, h) => {
+        ctx.fillStyle = "#7fac57";
+        ctx.fillRect(0, 0, w, h);
+        ctx.fillStyle = "#89b760";
+        ctx.fillRect(0, 0, w / 2, h);
+        for (let i = 0; i < 9000; i++) {
+          ctx.fillStyle = i % 2 ? "#ffe5ac24" : "#22442422";
+          ctx.fillRect(Math.random() * w, Math.random() * h, 2, 4);
+        }
+      },
+      22,
+      22,
+    ),
     roughness: 0.92,
   });
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(420, 420), groundMat);
@@ -863,19 +996,29 @@ export function buildModeWorld(scene, modeId) {
   ground.position.y = -0.08;
   worldGroup.add(ground);
 
-  // Subtle glowing campus grid on outer ground
-  const grid = new THREE.GridHelper(320, 40, 0x1e3a5f, 0x111d32);
-  grid.position.y = -0.04;
-  worldGroup.add(grid);
+  ground.receiveShadow = true;
+  buildCampus(worldGroup, modeId);
 
-  if (modeId === 'race') {
+  if (modeId === "race") {
     buildRaceArena(worldGroup, meta);
-  } else if (modeId === 'soccer') {
+  } else if (modeId === "soccer") {
     buildSoccerArena(worldGroup, meta);
   } else {
     buildCrownArena(worldGroup, meta);
   }
 
+  if (modeId === "race") {
+    addCircuitFurniture(worldGroup, meta);
+    addSchoolHall(worldGroup, meta);
+  }
+  meta.itemCrates.forEach((c) => (c.mesh.userData.dynamic = true));
+  meta.startLights.forEach((o) => (o.userData.dynamic = true));
+  if (meta.ballMesh) meta.ballMesh.userData.dynamic = true;
+  if (meta.crownPickup) meta.crownPickup.userData.dynamic = true;
+  batchStatic(worldGroup);
+  worldGroup.traverse((o) => {
+    if (o.isMesh && !o.material?.transparent) o.receiveShadow = true;
+  });
   return meta;
 }
 
@@ -884,6 +1027,7 @@ function buildRaceArena(group, meta) {
   meta.trackCurve = curve;
   const segments = 160;
   const roadTex = makeAsphaltTexture();
+  roadTex.wrapS = roadTex.wrapT = THREE.RepeatWrapping;
 
   // Build smooth flat road ribbon & red/white curbs along spline
   const positions = [];
@@ -900,7 +1044,12 @@ function buildRaceArena(group, meta) {
     const right = new THREE.Vector3(-tangent.z, 0, tangent.x);
 
     if (i < segments) {
-      meta.trackSamples.push({ t, pt: pt.clone(), tangent: tangent.clone(), right: right.clone() });
+      meta.trackSamples.push({
+        t,
+        pt: pt.clone(),
+        tangent: tangent.clone(),
+        right: right.clone(),
+      });
     }
 
     const leftPt = pt.clone().addScaledVector(right, -TRACK_HALF_WIDTH);
@@ -910,13 +1059,15 @@ function buildRaceArena(group, meta) {
 
     // Outer & inner neon/red-white curb strips
     const isRed = Math.floor(i / 2) % 2 === 0;
-    const cR = isRed ? 1.0 : 0.95;
-    const cG = isRed ? 0.22 : 0.97;
-    const cB = isRed ? 0.36 : 1.0;
+    const cR = isRed ? 0.65 : 0.95;
+    const cG = isRed ? 0.06 : 0.93;
+    const cB = isRed ? 0.08 : 0.85;
 
     [-1, 1].forEach((side) => {
       const inner = pt.clone().addScaledVector(right, side * TRACK_HALF_WIDTH);
-      const outer = pt.clone().addScaledVector(right, side * (TRACK_HALF_WIDTH + 1.4));
+      const outer = pt
+        .clone()
+        .addScaledVector(right, side * (TRACK_HALF_WIDTH + 1.4));
       curbPositions.push(inner.x, 0.08, inner.z, outer.x, 0.25, outer.z);
       curbColors.push(cR, cG, cB, cR, cG, cB);
     });
@@ -933,18 +1084,40 @@ function buildRaceArena(group, meta) {
   }
 
   const roadGeo = new THREE.BufferGeometry();
-  roadGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  roadGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  roadGeo.setAttribute(
+    "position",
+    new THREE.Float32BufferAttribute(positions, 3),
+  );
+  roadGeo.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
   roadGeo.setIndex(indices);
   roadGeo.computeVertexNormals();
-  group.add(new THREE.Mesh(roadGeo, new THREE.MeshStandardMaterial({ map: roadTex, roughness: 0.78 })));
+  group.add(
+    new THREE.Mesh(
+      roadGeo,
+      new THREE.MeshStandardMaterial({ map: roadTex, roughness: 0.78 }),
+    ),
+  );
 
   const curbGeo = new THREE.BufferGeometry();
-  curbGeo.setAttribute('position', new THREE.Float32BufferAttribute(curbPositions, 3));
-  curbGeo.setAttribute('color', new THREE.Float32BufferAttribute(curbColors, 3));
+  curbGeo.setAttribute(
+    "position",
+    new THREE.Float32BufferAttribute(curbPositions, 3),
+  );
+  curbGeo.setAttribute(
+    "color",
+    new THREE.Float32BufferAttribute(curbColors, 3),
+  );
   curbGeo.setIndex(curbIndices);
   curbGeo.computeVertexNormals();
-  group.add(new THREE.Mesh(curbGeo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide })));
+  group.add(
+    new THREE.Mesh(
+      curbGeo,
+      new THREE.MeshBasicMaterial({
+        vertexColors: true,
+        side: THREE.DoubleSide,
+      }),
+    ),
+  );
 
   // Checkered Start/Finish line at t=0
   const startPt = curve.getPointAt(0);
@@ -952,12 +1125,22 @@ function buildRaceArena(group, meta) {
   const startAngle = Math.atan2(startTan.x, startTan.z);
   const finishStrip = new THREE.Mesh(
     new THREE.PlaneGeometry(TRACK_WIDTH, 4.2),
-    new THREE.MeshBasicMaterial({ map: makeCheckeredTexture() })
+    new THREE.MeshBasicMaterial({ map: makeCheckeredTexture() }),
   );
   finishStrip.rotation.x = -Math.PI / 2;
   finishStrip.rotation.z = -startAngle;
   finishStrip.position.set(startPt.x, 0.09, startPt.z);
   group.add(finishStrip);
+
+  const crestTexture = new THREE.TextureLoader().load(crestUrl);
+  crestTexture.colorSpace = THREE.SRGBColorSpace;
+  const crest = new THREE.Mesh(
+    new THREE.PlaneGeometry(4.5, 4.8),
+    new THREE.MeshStandardMaterial({ map: crestTexture, roughness: 0.8 }),
+  );
+  crest.position.set(startPt.x, 14, startPt.z);
+  crest.rotation.y = startAngle + Math.PI;
+  group.add(crest);
 
   // 3D Instituto Faro Start Arch
   const arch = buildFaroStartArch(startPt.x, startPt.z, startAngle);
@@ -976,7 +1159,13 @@ function buildRaceArena(group, meta) {
   // 1) Giant wooden desk straddling the east straight
   const deskSample = curve.getPointAt(0.32);
   const deskTan = curve.getTangentAt(0.32);
-  group.add(buildGiantDesk(deskSample.x, deskSample.z, Math.atan2(deskTan.x, deskTan.z)));
+  group.add(
+    buildGiantDesk(
+      deskSample.x,
+      deskSample.z,
+      Math.atan2(deskTan.x, deskTan.z),
+    ),
+  );
 
   // 2) Giant Open English Notebook Ramp on the north straight!
   const rampPt = curve.getPointAt(0.5);
@@ -984,7 +1173,10 @@ function buildRaceArena(group, meta) {
   const rampAngle = Math.atan2(rampTan.x, rampTan.z);
   const notebookRamp = new THREE.Mesh(
     new THREE.BoxGeometry(13.5, 0.7, 13),
-    new THREE.MeshStandardMaterial({ map: makeNotebookTexture(), roughness: 0.6 })
+    new THREE.MeshStandardMaterial({
+      map: makeNotebookTexture(),
+      roughness: 0.6,
+    }),
   );
   notebookRamp.position.set(rampPt.x, 0.55, rampPt.z);
   notebookRamp.rotation.y = rampAngle;
@@ -1001,10 +1193,34 @@ function buildRaceArena(group, meta) {
   group.add(buildGiantChalkboard(54, -76, -0.35));
 
   // 5) Instituto Faro & Saltillo Grade Billboards (auto-upgrade if photos dropped into fotos_faro/)
-  group.add(buildBillboard(-56, -72, 0.55, '1A · 1B · 1C', 'INSTITUTO FARO', '#22e58a', 'cancha.jpg'));
-  group.add(buildBillboard(-94, -18, 1.45, '2A · 2B · 2C', 'SALTILLO · COAHUILA', '#ffc928', 'saltillo.jpg'));
-  group.add(buildBillboard(-52, 74, -2.6, '3A · 3B · 3C', 'POWER ENGINEERS', '#ff3b5c'));
-  group.add(buildBillboard(42, 76, 2.8, 'FARO TURBO', 'ENGLISH LEAGUE', '#29b6ff'));
+  group.add(
+    buildBillboard(
+      -56,
+      -72,
+      0.55,
+      "1A · 1B · 1C",
+      "INSTITUTO FARO",
+      "#22e58a",
+      "cancha.jpg",
+    ),
+  );
+  group.add(
+    buildBillboard(
+      -94,
+      -18,
+      1.45,
+      "2A · 2B · 2C",
+      "SALTILLO · COAHUILA",
+      "#ffc928",
+      "saltillo.jpg",
+    ),
+  );
+  group.add(
+    buildBillboard(-52, 74, -2.6, "3A · 3B · 3C", "POWER ENGINEERS", "#ff3b5c"),
+  );
+  group.add(
+    buildBillboard(42, 76, 2.8, "FARO TURBO", "ENGLISH LEAGUE", "#29b6ff"),
+  );
 
   // 6 Boost Pads along the track
   const boostTex = makeBoostPadTexture();
@@ -1015,7 +1231,11 @@ function buildRaceArena(group, meta) {
     const ang = Math.atan2(tan.x, tan.z);
     const pad = new THREE.Mesh(
       new THREE.PlaneGeometry(5.2, 8.5),
-      new THREE.MeshBasicMaterial({ map: boostTex, transparent: true, opacity: 0.94 })
+      new THREE.MeshBasicMaterial({
+        map: boostTex,
+        transparent: true,
+        opacity: 0.94,
+      }),
     );
     pad.rotation.x = -Math.PI / 2;
     pad.rotation.z = -ang;
@@ -1030,7 +1250,7 @@ function buildRaceArena(group, meta) {
     const p = curve.getPointAt(ct);
     const tan = curve.getTangentAt(ct).normalize();
     const right = new THREE.Vector3(-tan.z, 0, tan.x);
-    const offset = (idx % 2 === 0 ? -3.4 : 3.4);
+    const offset = idx % 2 === 0 ? -3.4 : 3.4;
     const pos = p.clone().addScaledVector(right, offset);
     const crate = createPowerCrateMesh();
     crate.position.set(pos.x, 1.45, pos.z);
@@ -1048,7 +1268,7 @@ function buildSoccerArena(group, meta) {
   // Pitch floor
   const pitch = new THREE.Mesh(
     new THREE.PlaneGeometry(W, H),
-    new THREE.MeshStandardMaterial({ map: makeTurfTexture(), roughness: 0.82 })
+    new THREE.MeshStandardMaterial({ map: makeTurfTexture(), roughness: 0.82 }),
   );
   pitch.rotation.x = -Math.PI / 2;
   pitch.position.y = 0.04;
@@ -1066,11 +1286,11 @@ function buildSoccerArena(group, meta) {
 
   // Top & Bottom full walls
   [-halfH, halfH].forEach((wz) => {
-    const wMesh = new THREE.Mesh(new THREE.BoxGeometry(W, 5.5, 1.2), wallMat);
-    wMesh.position.set(0, 2.75, wz);
+    const wMesh = new THREE.Mesh(new THREE.BoxGeometry(W, 1.25, 1.2), wallMat);
+    wMesh.position.set(0, 0.625, wz);
     group.add(wMesh);
     const rim = new THREE.Mesh(new THREE.BoxGeometry(W, 0.35, 1.35), rimMat);
-    rim.position.set(0, 5.5, wz);
+    rim.position.set(0, 1.25, wz);
     group.add(rim);
   });
 
@@ -1081,21 +1301,34 @@ function buildSoccerArena(group, meta) {
     const isOrangeGoal = wx > 0;
     const goalColor = isOrangeGoal ? 0xff7b29 : 0x29b6ff;
     [-1, 1].forEach((sy) => {
-      const seg = new THREE.Mesh(new THREE.BoxGeometry(1.2, 5.5, sideLen), wallMat);
-      seg.position.set(wx, 2.75, sy * (goalHalf + sideLen / 2));
+      const seg = new THREE.Mesh(
+        new THREE.BoxGeometry(1.2, 1.25, sideLen),
+        wallMat,
+      );
+      seg.position.set(wx, 0.625, sy * (goalHalf + sideLen / 2));
       group.add(seg);
     });
 
     // 3D Goal Box + Glowing Frame
-    const goalMat = new THREE.MeshBasicMaterial({ color: goalColor, wireframe: true });
+    const goalMat = new THREE.MeshBasicMaterial({
+      color: goalColor,
+      wireframe: true,
+    });
     const goalDepth = 7.5;
-    const goalBox = new THREE.Mesh(new THREE.BoxGeometry(goalDepth, 7.5, goalHalf * 2), goalMat);
-    goalBox.position.set(wx + (isOrangeGoal ? goalDepth / 2 : -goalDepth / 2), 3.75, 0);
+    const goalBox = new THREE.Mesh(
+      new THREE.BoxGeometry(goalDepth, 7.5, goalHalf * 2),
+      goalMat,
+    );
+    goalBox.position.set(
+      wx + (isOrangeGoal ? goalDepth / 2 : -goalDepth / 2),
+      3.75,
+      0,
+    );
     group.add(goalBox);
 
     const crossbar = new THREE.Mesh(
       new THREE.BoxGeometry(0.8, 0.8, goalHalf * 2 + 1),
-      new THREE.MeshBasicMaterial({ color: goalColor })
+      new THREE.MeshBasicMaterial({ color: goalColor }),
     );
     crossbar.position.set(wx, 7.6, 0);
     group.add(crossbar);
@@ -1110,17 +1343,42 @@ function buildSoccerArena(group, meta) {
     farito.userData.beamPivot.rotation.y += dt * 0.9;
   });
 
-  group.add(buildBillboard(-24, -halfH - 9, 0, 'FARO LEAGUE', 'BLUE vs ORANGE', '#29b6ff', 'cancha.jpg'));
-  group.add(buildBillboard(24, -halfH - 9, 0, 'INSTITUTO FARO', 'SALTILLO STADIUM', '#ff7b29', 'fachada.jpg'));
+  group.add(
+    buildBillboard(
+      -24,
+      -halfH - 9,
+      0,
+      "FARO LEAGUE",
+      "BLUE vs ORANGE",
+      "#29b6ff",
+      "cancha.jpg",
+    ),
+  );
+  group.add(
+    buildBillboard(
+      24,
+      -halfH - 9,
+      0,
+      "INSTITUTO FARO",
+      "SALTILLO STADIUM",
+      "#ff7b29",
+      "fachada.jpg",
+    ),
+  );
 
   // 4 Boost Pads in corners + 2 midfield
   const boostTex = makeBoostPadTexture();
   [
-    [-32, -20], [32, -20], [-32, 20], [32, 20], [0, -18], [0, 18],
+    [-32, -20],
+    [32, -20],
+    [-32, 20],
+    [32, 20],
+    [0, -18],
+    [0, 18],
   ].forEach(([bx, bz]) => {
     const pad = new THREE.Mesh(
       new THREE.CircleGeometry(3.2, 16),
-      new THREE.MeshBasicMaterial({ map: boostTex, color: 0xffd166 })
+      new THREE.MeshBasicMaterial({ map: boostTex, color: 0xffd166 }),
     );
     pad.rotation.x = -Math.PI / 2;
     pad.position.set(bx, 0.1, bz);
@@ -1129,7 +1387,12 @@ function buildSoccerArena(group, meta) {
   });
 
   // 4 Power Crates on flanks
-  [[-18, -22], [18, -22], [-18, 22], [18, 22]].forEach(([cx, cz]) => {
+  [
+    [-18, -22],
+    [18, -22],
+    [-18, 22],
+    [18, 22],
+  ].forEach(([cx, cz]) => {
     const crate = createPowerCrateMesh();
     crate.position.set(cx, 1.45, cz);
     group.add(crate);
@@ -1138,24 +1401,15 @@ function buildSoccerArena(group, meta) {
 
   // Giant Glowing Soccer Ball
   const ballGroup = new THREE.Group();
-  const ballCore = new THREE.Mesh(
-    new THREE.IcosahedronGeometry(3.2, 1),
-    new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      emissive: 0x38bdf8,
-      emissiveIntensity: 0.3,
-      roughness: 0.25,
-      metalness: 0.2,
-    })
-  );
-  const ballWire = new THREE.Mesh(
-    new THREE.IcosahedronGeometry(3.26, 1),
-    new THREE.MeshBasicMaterial({ color: 0x0f172a, wireframe: true })
-  );
-  ballGroup.add(ballCore, ballWire);
+  ballGroup.add(createFootball(3.2));
   ballGroup.position.set(0, 3.2, 0);
   group.add(ballGroup);
   meta.ballMesh = ballGroup;
+  const shade = contactShadow();
+  shade.userData.dynamic = true;
+  shade.scale.set(2.1, 1.5, 1);
+  meta.ballShadow = shade;
+  group.add(shade);
 }
 
 function buildCrownArena(group, meta) {
@@ -1164,14 +1418,18 @@ function buildCrownArena(group, meta) {
   // Octagonal glowing Faro Plaza floor
   const floor = new THREE.Mesh(
     new THREE.CylinderGeometry(R, R + 2, 1.2, 24),
-    new THREE.MeshStandardMaterial({ color: 0x162238, roughness: 0.7 })
+    new THREE.MeshStandardMaterial({
+      map: pavingTexture(),
+      color: 0xeee1ce,
+      roughness: 0.8,
+    }),
   );
   floor.position.y = -0.56;
   group.add(floor);
 
   const ring = new THREE.Mesh(
     new THREE.TorusGeometry(R, 0.65, 8, 48),
-    new THREE.MeshBasicMaterial({ color: 0xffc928 })
+    new THREE.MeshBasicMaterial({ color: 0xffc928 }),
   );
   ring.rotation.x = Math.PI / 2;
   ring.position.y = 0.25;
@@ -1181,7 +1439,10 @@ function buildCrownArena(group, meta) {
   [14, 30].forEach((r, idx) => {
     const inner = new THREE.Mesh(
       new THREE.RingGeometry(r - 0.35, r + 0.35, 36),
-      new THREE.MeshBasicMaterial({ color: idx === 0 ? 0xffc928 : 0x29b6ff, side: THREE.DoubleSide })
+      new THREE.MeshBasicMaterial({
+        color: idx === 0 ? 0xffc928 : 0x29b6ff,
+        side: THREE.DoubleSide,
+      }),
     );
     inner.rotation.x = -Math.PI / 2;
     inner.position.y = 0.08;
@@ -1198,18 +1459,42 @@ function buildCrownArena(group, meta) {
   });
 
   group.add(buildGiantChalkboard(-34, -R - 6, 0.45));
-  group.add(buildBillboard(34, -R - 6, -0.45, 'KING OF THE CROWN', 'INSTITUTO FARO', '#ffc928', 'fachada.jpg'));
+  group.add(
+    buildBillboard(
+      34,
+      -R - 6,
+      -0.45,
+      "KING OF THE CROWN",
+      "INSTITUTO FARO",
+      "#ffc928",
+      "fachada.jpg",
+    ),
+  );
   group.add(buildGiantPencil(-R - 6, 12, 1.3, 22));
   group.add(buildGiantPencil(R + 6, 12, -1.3, 22));
 
   // 4 Neon Pillars inside arena for fun cat-and-mouse jukes
-  const pillarMat = new THREE.MeshStandardMaterial({ color: 0x223656, roughness: 0.4 });
+  const pillarMat = new THREE.MeshStandardMaterial({
+    color: 0x223656,
+    roughness: 0.4,
+  });
   const capMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
-  [[-19, -19], [19, -19], [-19, 19], [19, 19]].forEach(([px, pz]) => {
-    const p = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.8, 7, 12), pillarMat);
+  [
+    [-19, -19],
+    [19, -19],
+    [-19, 19],
+    [19, 19],
+  ].forEach(([px, pz]) => {
+    const p = new THREE.Mesh(
+      new THREE.CylinderGeometry(2.6, 2.8, 7, 12),
+      pillarMat,
+    );
     p.position.set(px, 3.5, pz);
     group.add(p);
-    const cap = new THREE.Mesh(new THREE.TorusGeometry(2.7, 0.25, 8, 16), capMat);
+    const cap = new THREE.Mesh(
+      new THREE.TorusGeometry(2.7, 0.25, 8, 16),
+      capMat,
+    );
     cap.rotation.x = Math.PI / 2;
     cap.position.set(px, 6.8, pz);
     group.add(cap);
@@ -1217,10 +1502,15 @@ function buildCrownArena(group, meta) {
 
   // 4 Boost Pads
   const boostTex = makeBoostPadTexture();
-  [[0, -26], [0, 26], [-26, 0], [26, 0]].forEach(([bx, bz]) => {
+  [
+    [0, -26],
+    [0, 26],
+    [-26, 0],
+    [26, 0],
+  ].forEach(([bx, bz]) => {
     const pad = new THREE.Mesh(
       new THREE.CircleGeometry(3.4, 16),
-      new THREE.MeshBasicMaterial({ map: boostTex, color: 0x22e58a })
+      new THREE.MeshBasicMaterial({ map: boostTex, color: 0x22e58a }),
     );
     pad.rotation.x = -Math.PI / 2;
     pad.position.set(bx, 0.09, bz);
@@ -1229,7 +1519,12 @@ function buildCrownArena(group, meta) {
   });
 
   // 4 Power Crates
-  [[-32, -14], [32, -14], [-32, 14], [32, 14]].forEach(([cx, cz]) => {
+  [
+    [-32, -14],
+    [32, -14],
+    [-32, 14],
+    [32, 14],
+  ].forEach(([cx, cz]) => {
     const crate = createPowerCrateMesh();
     crate.position.set(cx, 1.45, cz);
     group.add(crate);
@@ -1249,7 +1544,7 @@ function buildCrownArena(group, meta) {
       opacity: 0.2,
       depthWrite: false,
       side: THREE.DoubleSide,
-    })
+    }),
   );
   beacon.position.y = 18;
   crownPickup.add(beacon);
@@ -1267,11 +1562,11 @@ function createPowerCrateMesh() {
       emissiveIntensity: 0.7,
       roughness: 0.2,
       metalness: 0.4,
-    })
+    }),
   );
   const ring = new THREE.Mesh(
     new THREE.TorusGeometry(1.7, 0.12, 6, 16),
-    new THREE.MeshBasicMaterial({ color: 0xffc928 })
+    new THREE.MeshBasicMaterial({ color: 0xffc928 }),
   );
   g.add(box, ring);
   return g;
@@ -1279,21 +1574,23 @@ function createPowerCrateMesh() {
 
 export function createBaseScene() {
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x091021);
-  scene.fog = new THREE.FogExp2(0x091021, 0.0046);
-
-  // Crisp twilight lighting (fast on Intel integrated GPU!)
-  const hemi = new THREE.HemisphereLight(0xb8dcff, 0x162238, 1.15);
-  scene.add(hemi);
-
-  const sun = new THREE.DirectionalLight(0xffdfba, 1.35);
-  sun.position.set(60, 90, 45);
+  buildSky(scene);
+  scene.add(new THREE.HemisphereLight(0xd5edff, 0x7e8967, 1.1));
+  const sun = new THREE.DirectionalLight(0xffe2b7, 3.1);
+  sun.position.set(-65, 95, 65);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  Object.assign(sun.shadow.camera, {
+    left: -115,
+    right: 115,
+    top: 115,
+    bottom: -115,
+    near: 1,
+    far: 280,
+  });
+  sun.shadow.bias = -0.0005;
+  sun.shadow.normalBias = 0.15;
   scene.add(sun);
-
-  const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.65);
-  rimLight.position.set(-70, 50, -60);
-  scene.add(rimLight);
-
-  buildSaltilloSkyline(scene);
+  scene.add(new THREE.DirectionalLight(0xb4def4, 0.45));
   return scene;
 }
