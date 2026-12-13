@@ -6,9 +6,11 @@
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23102632'/%3E%3Ctext x='7' y='25' font-size='25' fill='%23f7c85b'%3EF%3C/text%3E%3C/svg%3E"
     />
     <meta charset="UTF-8" />
+    <link rel="license" href="./src/assets/Barlow-OFL.txt" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Faro Turbo League · TV 1 Arena</title>
     <link rel="stylesheet" href="./src/style.css" />
+    <link rel="stylesheet" href="./src/league.css" />
   </head>
   <body>
     <section id="graphics-error" hidden>
@@ -24,15 +26,13 @@
     <!-- LOBBY & MODE VOTING -->
     <section id="lobby-overlay">
       <header class="lobby-header">
-        <div>
+        <div class="club">
           <img
             class="school-crest"
             src="./src/assets/faro-crest.jpg"
-            alt="Instituto Faro — Sapere Aude"
+            alt="Instituto Faro"
           />
-          <div class="brand-kicker">SALTILLO, MÉXICO / CAMPUS CUP</div>
-          <h1 class="brand-title">FARO <span>TURBO LEAGUE</span></h1>
-          <p class="brand-sub">Four pilots. Four crews. One school. All in.</p>
+          <div>INSTITUTO FARO<small>SALTILLO • MÉXICO</small></div>
         </div>
         <div class="header-controls">
           <div class="pill-group" aria-label="Grade">
@@ -54,27 +54,28 @@
         </div>
       </header>
       <div class="lobby-scene-label">
-        <span>01 / FARO MOTOR CLUB</span
-        ><strong>SALTILLO<br />CAMPUS CUP</strong
-        ><span id="screen-status">TV 02 · OPEN MISSION CONTROL</span>
+        <h1 aria-label="Faro Turbo League">
+          <span>FARO</span><strong>TURBO</strong><small>LEAGUE</small>
+        </h1>
       </div>
-
-      <div>
+      <div class="race-select">
         <div class="vote-section-title">
-          🎮 Drivers: Move Left / Right + Press A to vote your mode!
+          <strong>SELECT EVENT</strong
+          ><span>◀ &nbsp; ▶ &nbsp; CHOOSE &nbsp; · &nbsp; A &nbsp; VOTE</span
+          ><span id="screen-status">TV 02 · OPEN MISSION CONTROL</span>
         </div>
         <div class="mode-grid">
           <article class="mode-card selected" data-mode-idx="0">
             <div>
               <div class="mode-top">
-                <span class="mode-icon">🏁</span>
+                <svg class="mode-icon" viewBox="0 0 36 36" aria-hidden="true">
+                  <path d="M5 30V4M6 5Q13 1 19 5T32 5V22Q25 26 19 22T6 22Z" />
+                  <path d="M7 11L31 12M14 5V21M22 7V23" />
+                </svg>
                 <span class="mode-badge">RACE · 4-SPLIT</span>
               </div>
-              <h2>Faro Micro Grand Prix</h2>
-              <p>
-                Race the campus circuit. Drift through corners, charge a
-                mini-turbo and take the notebook jump.
-              </p>
+              <h2>Faro Grand Prix</h2>
+              <p>Draft, drift and spin off the skyway.</p>
             </div>
             <div class="vote-chips"></div>
           </article>
@@ -82,14 +83,16 @@
           <article class="mode-card" data-mode-idx="1">
             <div>
               <div class="mode-top">
-                <span class="mode-icon">⚽</span>
+                <svg class="mode-icon" viewBox="0 0 36 36" aria-hidden="true">
+                  <circle cx="18" cy="18" r="15" />
+                  <path
+                    d="M18 10L26 16L23 25H13L10 16ZM18 10V3M26 16L32 13M23 25L27 30M13 25L9 30M10 16L4 13"
+                  />
+                </svg>
                 <span class="mode-badge">2 vs 2 · SOCCER</span>
               </div>
               <h2>Courtyard Soccer</h2>
-              <p>
-                Two sides. One giant ball. Your engineers load the equipment;
-                you choose the moment to strike.
-              </p>
+              <p>Take the shot. Defend your goal.</p>
             </div>
             <div class="vote-chips"></div>
           </article>
@@ -97,14 +100,13 @@
           <article class="mode-card" data-mode-idx="2">
             <div>
               <div class="mode-top">
-                <span class="mode-icon">👑</span>
+                <svg class="mode-icon" viewBox="0 0 36 36" aria-hidden="true">
+                  <path d="M6 25L3 8L12 15L18 5L24 15L33 8L30 25ZM7 30H29" />
+                </svg>
                 <span class="mode-badge">FREE FOR ALL</span>
               </div>
               <h2>King of the Crown</h2>
-              <p>
-                Own the crown. Dodge the chase. Hold it longer than the other
-                crews to rule the school courtyard.
-              </p>
+              <p>Steal the crown. Stay out in front.</p>
             </div>
             <div class="vote-chips"></div>
           </article>
@@ -121,14 +123,17 @@
 
       <footer class="lobby-footer">
         <div class="controls-hint">
-          🎮 Xbox / Switch: Stick = Steer · RT / A = Drive · LB / B = Drift · X
-          / RB = Power &nbsp;|&nbsp; ⌨️ P1: WASD+E · P2: Arrows+RShift ·
-          Teacher: P = Pit Stop · C = Camera
+          <b>RT / A</b> Drive &nbsp; <b>LB / B</b> Drift · Air spin &nbsp;
+          <b>X / RB</b> Use power
+          <small
+            >Keyboard P1 · WASD + Q / E &nbsp; | &nbsp; Teacher · P Service · C
+            Camera · Esc Pause</small
+          >
         </div>
         <div class="start-actions">
           <button class="btn-secondary" id="btn-demo">Watch demo</button
           ><button class="btn-primary" id="btn-start-match">
-            START YOUR ENGINES →
+            START EVENT &nbsp; ❯❯
           </button>
         </div>
       </footer>
@@ -137,7 +142,7 @@
     <!-- IN-GAME HUD -->
     <section id="hud-overlay" class="hidden">
       <div class="hud-topbar">
-        <span id="hud-mode-badge">🏁 Faro Micro Grand Prix</span>
+        <span id="hud-mode-badge">🏁 Faro Grand Prix</span>
         <span id="hud-timer">5:00</span><span id="hud-link">CREW LINK ○</span
         ><span id="hud-fps"></span>
         <button

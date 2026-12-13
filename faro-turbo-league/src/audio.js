@@ -107,11 +107,23 @@ class ArcadeAudio {
         speed = Math.abs(car?.speed || 0),
         active = running && !this.muted && !car?.pitActive;
       voice.oscillator.frequency.setTargetAtTime(
-        42 + i * 3 + speed * 1.8,
+        42 +
+          i * 3 +
+          speed * 1.6 +
+          (speed % 13) * 1.32 +
+          (car?.grounded ? 0 : 26),
         now,
         0.09,
       );
-      voice.filter.frequency.setTargetAtTime(150 + speed * 7, now, 0.1);
+      voice.filter.frequency.setTargetAtTime(
+        150 + speed * 7 + (car?.boostTimer > 0 ? 190 : 0),
+        now,
+        0.1,
+      );
+      if (active && car.drifting && now > (voice.skidAt || 0)) {
+        this._noise(0.19, 0.025, 1300 + Math.abs(car.steerVisual) * 500);
+        voice.skidAt = now + 0.12;
+      }
       voice.gain.gain.setTargetAtTime(
         active ? 0.003 + speed * 0.00014 : 0,
         now,

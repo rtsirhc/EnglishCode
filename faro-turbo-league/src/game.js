@@ -1,3 +1,5 @@
+import confetti from "canvas-confetti";
+import { elevation, slope, projectTrack, inWake } from "./circuit.js";
 import * as THREE from "three";
 import {
   TEAMS,
@@ -52,7 +54,7 @@ class FaroTurboGame {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.15;
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.shadowMap.autoUpdate = false;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
     this.renderer.setSize(window.innerWidth, window.innerHeight, false);
@@ -305,6 +307,7 @@ class FaroTurboGame {
             reason = "Pilot already has equipment. Use it first!";
           else {
             car.heldPower = msg.powerId;
+            car.fromCrew = true;
             car.heldTarget = Number.isInteger(msg.targetTeam)
               ? msg.targetTeam
               : null;
@@ -391,6 +394,19 @@ class FaroTurboGame {
     this.clearWorld();
     this.worldMeta = buildModeWorld(this.scene, this.modeId);
     this.spawnCarsForMode(this.modeId);
+    // Hero lineup in the foreground. Camera offset leaves room for the league mark.
+    const z = this.modeId === "race" ? 56 : 5;
+    for (const [i, car] of this.cars.entries()) {
+      car.mesh.position.set(
+        -10 - [0, 1.5, 3.7, 6.5][i],
+        0.04,
+        z + [0.7, -4.8, 3.35, -2.4][i],
+      );
+      car.mesh.rotation.y = Math.PI / 2 + 0.17 * i;
+      car.mesh.userData.wheels
+        .slice(0, 2)
+        .forEach((w) => (w.rotation.y = -0.24));
+    }
   }
 
   spawnCarsForMode(modeId) {
@@ -415,8 +431,21 @@ class FaroTurboGame {
         steerVisual: 0,
         pitChoices: [],
         crewDeliveries: 0,
+        crewUses: 0,
+        fromCrew: false,
+        teamTurbo: 0,
         yVel: 0,
         grounded: true,
+        floorY: 0,
+        incline: 0,
+        wake: 0,
+        airtime: 0,
+        trick: 0,
+        landing: 0,
+        kick: 0,
+        reward: "",
+        rewardTime: 0,
+        steering: 0,
         // Race stats
         lap: 1,
         checkpoint: 0,
@@ -559,19 +588,19 @@ class FaroTurboGame {
       const pad = pads[i];
       const card = document.createElement("div");
       card.className = "driver-slot";
-      card.style.borderColor = team.color;
+      card.style.setProperty("--team", team.color);
       const statusText = this.isBot[i]
-        ? "🤖 AI BOT"
+        ? "AI BOT"
         : pad.connected
-          ? `🎮 ${pad.name}`
-          : `⌨️ Keys P${i + 1}`;
+          ? `${pad.name}`
+          : `KEYS P${i + 1}`;
       card.innerHTML = `
         <div class="slot-head">
           <span class="slot-dot" style="background:${team.color}"></span>
           <strong>P${i + 1} · ${team.name}</strong>
         </div>
         <div class="slot-status">${statusText}</div>
-        <button class="slot-toggle">${this.isBot[i] ? "Switch to Human" : "Set as AI Bot"}</button>
+        <button class="slot-toggle">${this.isBot[i] ? "Use pad" : "Use bot"}</button>
       `;
       card.querySelector(".slot-toggle").onclick = () => {
         audio.click();
@@ -657,6 +686,7 @@ class FaroTurboGame {
 
   startMatch(modeId) {
     audio.unlock();
+    this.stadiumCam.clearViewOffset();
     this.modeId = modeId;
     this.paused = false;
     this.roundId = `round-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
@@ -688,7 +718,7 @@ class FaroTurboGame {
 
     this.elLobby.classList.add("hidden");
     this.elFinish.classList.add("hidden");
-    this.elHud.classList.remove("hidden");
+    this.elHud.classList.remove("hidden", "paused");
     this.elPitBanner.classList.add("hidden");
 
     const modeObj = MODES.find((m) => m.id === modeId);
@@ -721,6 +751,7 @@ class FaroTurboGame {
   togglePause() {
     if (this.phase !== "playing" && this.phase !== "pitstop") return;
     this.paused = !this.paused;
+    this.elHud.classList.toggle("paused", this.paused);
     document.getElementById("btn-hud-pause").textContent = this.paused
       ? "▶ Resume"
       : "⏸ Pause";
@@ -730,6 +761,7 @@ class FaroTurboGame {
 
   toggleCameraMode() {
     if (this.phase === "pitstop") return;
+    if (this.phase === "finished") return;
     if (this.modeId === "race") {
       this.showFeed("🏁 Split-Screen stays active for Racing!", "#29b6ff");
       return;
@@ -922,6 +954,9 @@ class FaroTurboGame {
 
     this.cars.forEach((car) => {
       car.pitActive = true;
+      car.grounded = true;
+      car.pos.y = car.floorY;
+      car.airtime = car.trick = car.yVel = car.wake = 0;
       car.boostTimer = 0;
       car.driftCharge = 0;
       car.drifting = false;
@@ -1031,6 +1066,11 @@ class FaroTurboGame {
   // ---------- Main Physics & Mode Simulation ----------
 
   update(dt) {
+    if (!this.paused) {
+      const balloons = this.scene.userData.balloons;
+      balloons.position.y = Math.sin(performance.now() * 0.00048) * 2.4;
+      balloons.rotation.y = performance.now() * 0.000014;
+    }
     // Animate world props (Farito lighthouse beacon, crates, crown)
     if (this.worldMeta) {
       this.worldMeta.animated.forEach((fn) => fn(dt));
@@ -1042,7 +1082,9 @@ class FaroTurboGame {
           c.mesh.visible = true;
           c.mesh.rotation.y += dt * 2.1;
           c.mesh.position.y =
-            1.45 + Math.sin(performance.now() * 0.004 + c.x) * 0.3;
+            (c.baseY ?? 0) +
+            1.45 +
+            Math.sin(performance.now() * 0.004 + c.x) * 0.3;
         }
       });
     }
@@ -1054,14 +1096,59 @@ class FaroTurboGame {
 
     if (this.phase === "lobby") {
       this.pollLobbyVoting();
-      // Gently spin preview camera
-      const t = performance.now() * 0.00022;
-      this.stadiumCam.position.set(Math.cos(t) * 95, 52, Math.sin(t) * 95);
-      this.stadiumCam.lookAt(0, 4, 0);
+      const t = performance.now() * 0.00034;
+      const z = this.modeId === "race" ? 56 : 5;
+      const angle = 0.7 + 0.11 * Math.sin(t);
+      const cam = this.stadiumCam;
+      const width = window.innerWidth,
+        height = window.innerHeight;
+      const distance = 10.2 + Math.cos(t) * 0.48;
+      cam.position.set(
+        -10 + distance * Math.cos(angle),
+        2.55 + 0.35 * Math.sin(t),
+        z + 0.7 + distance * Math.sin(angle),
+      );
+      cam.lookAt(-10, 1.4, z + 0.7);
+      cam.setViewOffset(
+        width,
+        height,
+        -width * 0.155,
+        height * 0.138,
+        width,
+        height,
+      );
+      this.cars.forEach(
+        (car, i) =>
+          (car.mesh.userData.driver.rotation.y = 0.21 * Math.sin(t * 2.3 + i)),
+      );
       return;
     }
 
-    if (this.paused || this.phase === "finished") return;
+    if (this.phase === "finished") {
+      const cam = this.stadiumCam,
+        hero = this.cars[this.winnerId];
+      const a =
+        hero.heading + 0.68 + Math.sin(performance.now() * 0.00065) * 0.28;
+      cam.position.set(
+        hero.pos.x + Math.sin(a) * 9,
+        hero.pos.y + 3.2,
+        hero.pos.z + Math.cos(a) * 9,
+      );
+      cam.lookAt(hero.pos.x, hero.pos.y + 1.94, hero.pos.z);
+      cam.setViewOffset(
+        innerWidth,
+        innerHeight,
+        -innerWidth * 0.216,
+        0,
+        innerWidth,
+        innerHeight,
+      );
+      hero.mesh.userData.driver.rotation.y =
+        Math.sin(performance.now() * 0.003) * 0.48;
+      hero.mesh.userData.crownGroup.rotation.y += dt * 2;
+      return;
+    }
+    if (this.paused) return;
 
     if (this.phase === "countdown") {
       this.countdownTimer -= dt;
@@ -1141,7 +1228,16 @@ class FaroTurboGame {
     });
   }
 
+  reward(car, text, time = 1.15) {
+    car.reward = text;
+    car.rewardTime = time;
+  }
+
   updateSingleCar(car, dt) {
+    car.teamTurbo = Math.max(0, car.teamTurbo - dt);
+    car.rewardTime = Math.max(0, car.rewardTime - dt);
+    car.kick = Math.max(0, car.kick - dt * 3);
+    car.landing = Math.max(0, car.landing - dt * 4);
     // Tick timers
     if (car.boostTimer > 0) car.boostTimer = Math.max(0, car.boostTimer - dt);
     if (car.freezeTimer > 0)
@@ -1173,15 +1269,38 @@ class FaroTurboGame {
     if (wantsPower && car.heldPower && car.freezeTimer <= 0) {
       const pId = car.heldPower;
       car.heldPower = null;
-      this.executePower(car, pId, car.heldTarget, false);
+      this.executePower(car, pId, car.heldTarget, car.fromCrew);
+      if (car.fromCrew) car.crewUses++;
+      if (car.fromCrew && car.crewUses % 3 === 0) {
+        car.teamTurbo = 2.4;
+        car.boostTimer = Math.min(6, car.boostTimer + 2.4);
+        car.speed = Math.max(43, car.speed);
+        this.reward(car, "TEAM TURBO!", 2.4);
+        audio.pitDone();
+        this.effects.emit(
+          car.pos.x,
+          car.pos.y + 1,
+          car.pos.z,
+          0x66efff,
+          45,
+          11,
+        );
+        this.input.rumble(car.id, 0.45, 0.8, 320);
+      }
+      car.fromCrew = false;
       car.heldTarget = null;
     }
 
     // Freeze stops the car completely!
     if (car.freezeTimer > 0) {
-      car.speed *= 0.82;
-      car.vel.multiplyScalar(0.82);
-      return;
+      car.speed = 0;
+      car.vel.set(0, 0, 0);
+      car.wake = 0;
+      car.driftCharge = 0;
+      car.drifting = false;
+      if (car.grounded) return;
+      throttle = steer = 0;
+      wantsDrift = false;
     }
 
     // Reverse Curse flips both steering AND throttle!
@@ -1190,6 +1309,20 @@ class FaroTurboGame {
       throttle = -throttle;
     }
 
+    if (this.modeId === "race") {
+      const drafting = inWake(car, this.cars) && car.boostTimer <= 0;
+      car.wake = Math.max(0, car.wake + dt * (drafting ? 1 : -2.6));
+      if (car.wake >= 0.9) {
+        car.wake = 0;
+        car.boostTimer = 1.55;
+        audio.boost();
+        this.reward(car, "SLIPSTREAM!");
+        this.input.rumble(car.id, 0.2, 0.4, 115);
+      }
+    }
+    car.steering +=
+      (steer - car.steering) * (1 - Math.exp(-dt * (steer ? 12 : 19)));
+    steer = car.steering;
     const wasDrifting = car.drifting;
     car.drifting =
       wantsDrift &&
@@ -1203,6 +1336,7 @@ class FaroTurboGame {
           car.boostTimer,
           car.driftCharge > 1.3 ? 2.2 : 1,
         );
+        this.reward(car, car.driftCharge > 1.3 ? "SUPER DRIFT" : "DRIFT TURBO");
         audio.boost();
       }
       car.driftCharge = 0;
@@ -1210,6 +1344,7 @@ class FaroTurboGame {
     car.steerVisual = steer;
     const boostMult = car.boostTimer > 0 ? 1.52 : 1.0;
     const maxSpeed = 36 * boostMult;
+    if (car.grounded) car.speed -= Math.sin(car.incline) * 12 * dt;
     const accel = 44 * boostMult;
 
     if (Math.abs(throttle) > 0.05) {
@@ -1243,32 +1378,57 @@ class FaroTurboGame {
     car.pos.x += car.vel.x * dt;
     car.pos.z += car.vel.z * dt;
 
-    // Jump gravity (for Notebook Ramp in Race!)
-    if (!car.grounded || car.pos.y > 0) {
-      car.yVel -= 34 * dt;
-      car.pos.y += car.yVel * dt;
-      if (car.pos.y <= 0) {
-        car.pos.y = 0;
-        car.yVel = 0;
-        car.grounded = true;
+    this.constrainCarToArena(car);
+    if (this.modeId === "race") {
+      const r = this.worldMeta.rampZones[0];
+      const distance = Math.hypot(car.pos.x - r.x, car.pos.z - r.z);
+      if (car.grounded) {
+        car.pos.y = car.floorY;
+        if (distance < r.radius && car.speed > 14 && !car.rampLocked) {
+          car.rampLocked = true;
+          car.yVel = 13;
+          car.grounded = false;
+          car.airtime = 0;
+          car.boostTimer = Math.max(car.boostTimer, 1.2);
+          audio.boost();
+        }
+      } else {
+        car.airtime += dt;
+        if (
+          !car.trick &&
+          car.airtime < 0.45 &&
+          (wantsDrift || (this.isBot[car.id] && car.airtime > 0.13))
+        ) {
+          car.trick = car.airtime;
+          audio.shield();
+        }
+        car.yVel -= 34 * dt;
+        car.pos.y += car.yVel * dt;
+        if (car.pos.y <= car.floorY) {
+          car.pos.y = car.floorY;
+          car.yVel = 0;
+          car.grounded = true;
+          car.landing = 1;
+          this.input.rumble(car.id, 0.55, 0.7, 145);
+          this.effects.emit(
+            car.pos.x,
+            car.pos.y + 0.2,
+            car.pos.z,
+            0xffc057,
+            18,
+            8,
+          );
+          if (car.trick) {
+            car.boostTimer = 2.1;
+            this.reward(car, "PERFECT LANDING");
+            audio.boost();
+          }
+          car.trick = 0;
+          car.airtime = 0;
+        }
       }
+      if (distance > 10) car.rampLocked = false;
     }
-
-    // Check Notebook Ramps
-    this.worldMeta.rampZones.forEach((r) => {
-      const dx = car.pos.x - r.x;
-      const dz = car.pos.z - r.z;
-      if (
-        dx * dx + dz * dz < r.radius * r.radius &&
-        car.grounded &&
-        Math.abs(car.speed) > 14
-      ) {
-        car.yVel = 12.5;
-        car.grounded = false;
-        car.boostTimer = Math.max(car.boostTimer, 1.2);
-        audio.boost();
-      }
-    });
 
     // Check Boost Pads
     this.worldMeta.boostPads.forEach((pad) => {
@@ -1284,7 +1444,7 @@ class FaroTurboGame {
 
     // Check Power Crates
     this.worldMeta.itemCrates.forEach((crate) => {
-      if (crate.cooldown > 0) return;
+      if (crate.cooldown > 0 || car.heldPower) return;
       const dx = car.pos.x - crate.x;
       const dz = car.pos.z - crate.z;
       if (dx * dx + dz * dz < 8.5) {
@@ -1298,32 +1458,50 @@ class FaroTurboGame {
         }
       }
     });
-
-    // Arena boundary constraints
-    this.constrainCarToArena(car);
   }
 
   constrainCarToArena(car) {
     if (this.modeId === "race" && this.worldMeta?.trackSamples?.length) {
       // Soft track boundaries so kids never get lost off-map!
-      let bestSample = this.worldMeta.trackSamples[0];
-      let bestDistSq = Infinity;
-      for (const s of this.worldMeta.trackSamples) {
-        const dx = car.pos.x - s.pt.x;
-        const dz = car.pos.z - s.pt.z;
-        const d2 = dx * dx + dz * dz;
-        if (d2 < bestDistSq) {
-          bestDistSq = d2;
-          bestSample = s;
+      const { sample, offset, t } = projectTrack(
+        this.worldMeta.trackSamples,
+        car.pos,
+      );
+      car.floorY = elevation(t);
+      const facing =
+        sample.tangent.x * Math.sin(car.heading) +
+        sample.tangent.z * Math.cos(car.heading);
+      car.incline = slope(t, this.worldMeta.trackLength) * facing;
+      const excess = Math.abs(offset) - (TRACK_HALF_WIDTH + 0.36);
+      if (excess > 0) {
+        const side = Math.sign(offset);
+        const nx = side * sample.right.x,
+          nz = side * sample.right.z;
+        car.pos.x -= excess * nx;
+        car.pos.z -= excess * nz;
+        const impact = Math.max(0, nx * car.vel.x + nz * car.vel.z);
+        car.vel.x -= nx * impact * 1.22;
+        car.vel.z -= nz * impact * 1.22;
+        if (impact > 6 && !car.kick) {
+          car.kick = 1;
+          car.speed *= 0.85;
+          this.effects.emit(
+            car.pos.x + nx,
+            car.pos.y + 0.54,
+            car.pos.z + nz,
+            0xffaf41,
+            12,
+            5,
+          );
+          audio.bump();
+          this.input.rumble(car.id, 0.6, 0.45, 105);
         }
-      }
-      const dist = Math.sqrt(bestDistSq);
-      const maxOff = TRACK_HALF_WIDTH + 1.8;
-      if (dist > maxOff) {
-        const pull = (dist - maxOff) / dist;
-        car.pos.x -= (car.pos.x - bestSample.pt.x) * pull;
-        car.pos.z -= (car.pos.z - bestSample.pt.z) * pull;
-        car.speed *= 0.88;
+        // Guide the nose along the wall so a beginner can recover at full throttle.
+        const angle =
+          Math.atan2(sample.tangent.x, sample.tangent.z) +
+          (facing < -0.2 ? Math.PI : 0);
+        const diff = angle - car.heading;
+        car.heading += Math.atan2(Math.sin(diff), Math.cos(diff)) * 0.27;
       }
     } else if (this.modeId === "soccer") {
       const halfW = 41.2;
@@ -1389,9 +1567,20 @@ class FaroTurboGame {
           a.vel.z -= nz * 12;
           b.vel.x += nx * 12;
           b.vel.z += nz * 12;
-          audio.bump();
-          this.input.rumble(a.id, 0.4, 0.3, 90);
-          this.input.rumble(b.id, 0.4, 0.3, 90);
+          if (!a.kick && !b.kick) {
+            a.kick = b.kick = 0.72;
+            audio.bump();
+            this.effects.emit(
+              (a.pos.x + b.pos.x) / 2,
+              a.pos.y + 0.72,
+              (a.pos.z + b.pos.z) / 2,
+              0xffd77b,
+              10,
+              6,
+            );
+            this.input.rumble(a.id, 0.4, 0.3, 90);
+            this.input.rumble(b.id, 0.4, 0.3, 90);
+          }
 
           // In Crown Chase, ramming the holder steals the crown!
           if (this.modeId === "crown" && this.crownState.stealCooldown <= 0) {
@@ -1640,13 +1829,13 @@ class FaroTurboGame {
     }
 
     if (this.modeId === "race" && this.worldMeta?.trackCurve) {
-      const pt = this.worldMeta.trackCurve.getPointAt(car.botTargetT);
-      if (Math.hypot(pt.x - car.pos.x, pt.z - car.pos.z) < 12) {
-        car.botTargetT = (car.botTargetT + 0.045) % 1;
-      }
-      const nextPt = this.worldMeta.trackCurve.getPointAt(car.botTargetT);
-      targetX = nextPt.x;
-      targetZ = nextPt.z;
+      const t = projectTrack(this.worldMeta.trackSamples, car.pos).t;
+      const ahead = (t + 0.026 + Math.abs(car.speed) * 0.00024) % 1;
+      const nextPt = this.worldMeta.trackCurve.getPointAt(ahead);
+      const tangent = this.worldMeta.trackCurve.getTangentAt(ahead);
+      const lane = 2.7 * Math.sin(t * 4 * Math.PI + car.id * 1.57);
+      targetX = nextPt.x - tangent.z * lane;
+      targetZ = nextPt.z + tangent.x * lane;
     } else if (this.modeId === "soccer") {
       // Aim slightly behind the ball relative to enemy goal
       const enemyGoalX = car.team.side === "blue" ? 43 : -43;
@@ -1717,8 +1906,27 @@ class FaroTurboGame {
       const u = car.mesh.userData;
 
       // Pit Stop hydraulic lift + detached spinning wheels animation!
-      u.shadow.position.y = 0.065 - car.pos.y;
-      const targetLift = car.pitActive ? 1.15 : 0;
+      u.shadow.position.y = 0.105 + car.floorY - car.pos.y;
+      u.shadow.rotation.x = -Math.PI / 2 - car.incline;
+      u.shadow.material.opacity = 1 / (1 + 0.28 * (car.pos.y - car.floorY));
+      u.bodyGroup.rotation.y = car.trick
+        ? THREE.MathUtils.smootherstep(car.airtime - car.trick, 0, 0.42) *
+          Math.PI *
+          2
+        : 0;
+      u.bodyGroup.rotation.y += car.drifting ? -car.steerVisual * 0.14 : 0;
+      if (u.driver) {
+        const lean = car.steerVisual * Math.min(1, Math.abs(car.speed) / 22);
+        u.driver.rotation.z +=
+          (lean * (car.drifting ? 0.32 : 0.16) - u.driver.rotation.z) *
+          (1 - Math.exp(-10 * dt));
+        u.driver.rotation.x =
+          0.06 * Math.sin(t * 3) * Math.abs(lean) +
+          car.landing * 0.27 +
+          car.kick * 0.12;
+        u.driver.rotation.y = -lean * 0.35;
+      }
+      const targetLift = car.pitActive ? 1.15 : -0.12 * car.landing;
       u.bodyGroup.position.y = THREE.MathUtils.lerp(
         u.bodyGroup.position.y,
         targetLift,
@@ -1736,7 +1944,7 @@ class FaroTurboGame {
       );
       u.bodyGroup.rotation.x = THREE.MathUtils.lerp(
         u.bodyGroup.rotation.x,
-        car.grounded ? 0 : -car.yVel * 0.012,
+        car.grounded ? -car.incline + 0.06 * car.landing : -car.yVel * 0.014,
         Math.min(1, dt * 6),
       );
       u.wheels.forEach((wg, wIdx) => {
@@ -1795,7 +2003,11 @@ class FaroTurboGame {
 
       // Update per-player 3D camera
       const cam = this.cameras[car.id];
-      const fovTarget = car.boostTimer > 0 ? 76 : 62;
+      const fovTarget = car.pitActive
+        ? 52
+        : car.boostTimer > 0
+          ? 73
+          : 58 + Math.abs(car.speed) * 0.13;
       cam.fov = THREE.MathUtils.lerp(cam.fov, fovTarget, Math.min(1, dt * 4));
       if (car.pitActive) {
         // Dramatic close orbit around the hydraulic Pit Stop!
@@ -1808,22 +2020,39 @@ class FaroTurboGame {
         cam.lookAt(car.pos.x, car.pos.y + 1.5, car.pos.z);
       } else {
         // Dampen steering without letting forward speed shrink the kart.
-        const dist = this.modeId === "race" ? 9.7 : 11.8;
-        const height = this.modeId === "race" ? 4.4 : 6.6;
+        const approach =
+          this.phase === "countdown"
+            ? THREE.MathUtils.smootherstep(this.countdownTimer, 0.7, 3.4)
+            : 0;
+        const dist =
+          (this.modeId === "race"
+            ? 8.4 + Math.min(1, Math.abs(car.speed) / 38) * 0.85
+            : 11.4) +
+          approach * 5;
+        const height =
+          approach * 7 +
+          (this.modeId === "race" ? 3.82 : 6.6) -
+          car.landing * 0.47 +
+          car.kick * Math.sin(t * 21) * 0.22;
+        const pitch = car.grounded ? car.incline : 0;
+        car.viewPitch =
+          (car.viewPitch ?? 0) +
+          (pitch - (car.viewPitch ?? 0)) * (1 - Math.exp(-dt * 9));
         const turn = car.heading - (car.cameraHeading ?? car.heading);
         car.cameraHeading =
           (car.cameraHeading ?? car.heading) +
           Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-10 * dt));
         cam.position.set(
           car.pos.x - Math.sin(car.cameraHeading) * dist,
-          car.pos.y + height,
+          car.pos.y + height - car.viewPitch * dist,
           car.pos.z - Math.cos(car.cameraHeading) * dist,
         );
         cam.lookAt(
           car.pos.x + Math.sin(car.heading) * 6,
-          car.pos.y + 1.4,
+          car.pos.y + 1.25 + car.viewPitch * 6,
           car.pos.z + Math.cos(car.heading) * 6,
         );
+        cam.rotateZ(-roll * 0.65 + car.kick * 0.028 * Math.sin(t * 19));
       }
     });
 
@@ -1952,15 +2181,29 @@ class FaroTurboGame {
         Math.round(Math.abs(car.speed) * 3),
       ).padStart(2, "0");
       document.getElementById(`drift-${i}`).style.width =
-        `${Math.min(100, (car.driftCharge / 1.3) * 100)}%`;
+        `${Math.min(100, (car.drifting ? car.driftCharge / 1.3 : car.wake > 0 ? car.wake / 0.9 : car.teamTurbo > 0 ? car.teamTurbo / 2.4 : (car.crewUses % 3) / 3) * 100)}%`;
       document.getElementById(`crew-delivery-${i}`).textContent = car.drifting
         ? "DRIFT → RELEASE FOR TURBO"
-        : `${car.crewDeliveries} CREW DELIVERIES`;
+        : car.wake > 0
+          ? `SLIPSTREAM ${Math.floor((car.wake / 0.9) * 100)}%`
+          : `TEAM TURBO   ${car.crewUses % 3} / 3`;
       document
         .getElementById(`quad-${i}`)
         .classList.toggle("turbo-view", car.boostTimer > 0);
       // Active status effects overlay
-      if (car.freezeTimer > 0) {
+      if (
+        car.freezeTimer <= 0 &&
+        (!car.grounded || car.rewardTime > 0 || car.wake > 0.15)
+      ) {
+        statusEl.textContent = !car.grounded
+          ? car.trick
+            ? "AIR SPIN!"
+            : "LB / B • SPIN"
+          : car.rewardTime > 0
+            ? car.reward
+            : "DRAFTING";
+        statusEl.className = "quad-status boosted";
+      } else if (car.freezeTimer > 0) {
         statusEl.textContent = `❄️ FROZEN ${car.freezeTimer.toFixed(1)}s`;
         statusEl.className = "quad-status frozen";
       } else if (car.reverseTimer > 0) {
@@ -2018,6 +2261,10 @@ class FaroTurboGame {
   finishMatch() {
     if (this.phase === "finished" || this.phase === "lobby") return;
     this.phase = "finished";
+    this.paused = false;
+    this.splitScreen = false;
+    this.elHud.classList.add("hidden");
+    this.winnerId = 0;
     audio.victory();
     this.elPitBanner.classList.add("hidden");
     this.elCountdown.classList.add("hidden");
@@ -2029,6 +2276,7 @@ class FaroTurboGame {
     if (this.modeId === "soccer") {
       const blueWin = this.soccerScore.blue > this.soccerScore.orange;
       const tie = this.soccerScore.blue === this.soccerScore.orange;
+      this.winnerId = blueWin ? 1 : 0;
       winnerName = tie ? "TIE" : blueWin ? "BLUE & GREEN" : "RED & GOLD";
       topScore = Math.max(this.soccerScore.blue, this.soccerScore.orange) * 100;
       rowsHtml = `
@@ -2036,8 +2284,12 @@ class FaroTurboGame {
         <div class="podium-row" style="border-color:#ff7b29"><strong>RED & GOLD</strong><span>${this.soccerScore.orange} GOALS</span></div>
       `;
     } else {
-      const sorted = [...this.cars].sort((a, b) => b.points - a.points);
-      winnerName = sorted[0].team.name;
+      const score = (c) =>
+        this.modeId === "race" ? c.totalProgress : c.points;
+      const sorted = [...this.cars].sort((a, b) => score(b) - score(a));
+      this.winnerId = sorted[0].id;
+      winnerName =
+        score(sorted[0]) === score(sorted[1]) ? "TIE" : sorted[0].team.name;
       topScore = Math.floor(sorted[0].points);
       const medals = ["🥇", "🥈", "🥉", "4th"];
       rowsHtml = sorted
@@ -2060,7 +2312,46 @@ class FaroTurboGame {
     });
 
     document.getElementById("finish-winner").textContent =
-      `🏆 ${winnerName} WINS!`;
+      winnerName === "TIE" ? "DRAW GAME" : `${winnerName} WINS!`;
+    this.cars.forEach((c, i) => {
+      c.mesh.visible = i === this.winnerId;
+      c.grounded = true;
+      c.pos.y = c.floorY;
+      c.pitActive = false;
+      c.airtime = c.trick = 0;
+      c.boostTimer =
+        c.shieldTimer =
+        c.freezeTimer =
+        c.reverseTimer =
+        c.shockTimer =
+          0;
+    });
+    // Keep the podium free of obstacles even if the winner finished next to a wall.
+    const hero = this.cars[this.winnerId];
+    hero.pos.set(-10, 0, this.modeId === "race" ? 56 : 0);
+    hero.incline =
+      hero.floorY =
+      hero.landing =
+      hero.kick =
+      hero.steerVisual =
+        0;
+    hero.heading = Math.PI / 2;
+    hero.drifting = false;
+    if (this.worldMeta.crownPickup) this.worldMeta.crownPickup.visible = false;
+    if (this.worldMeta.ballMesh) {
+      this.worldMeta.ballMesh.visible = false;
+      this.worldMeta.ballShadow.visible = false;
+    }
+    this.updateCarMeshes(1);
+    hero.mesh.userData.crownGroup.visible = winnerName !== "TIE";
+    if (winnerName !== "TIE")
+      confetti({
+        particleCount: 135,
+        origin: { x: 0.72, y: 0.48 },
+        spread: 115,
+        colors: [hero.team.color, "#ffd43a", "#ffffff", "#3ceeff"],
+        disableForReducedMotion: true,
+      });
     document.getElementById("finish-standings").innerHTML = rowsHtml;
     this.elFinish.classList.remove("hidden");
     this.broadcastSnapshot();
@@ -2094,6 +2385,9 @@ class FaroTurboGame {
           pitBolts: c.pitBolts,
           pitChoices: c.pitChoices,
           heldPower: c.heldPower,
+          crewUses: c.crewUses,
+          crewDeliveries: c.crewDeliveries,
+          teamTurbo: c.teamTurbo > 0,
           speed: Math.round(Math.abs(c.speed) * 3),
         })),
       },
@@ -2103,7 +2397,19 @@ class FaroTurboGame {
   renderScene() {
     const w = window.innerWidth;
     const h = window.innerHeight;
-    this.renderer.shadowMap.needsUpdate = !this.fastMode;
+    // Reuse the shadow of the campus in Fast mode. Moving objects have
+    // separate contact shadows and must not leave silhouettes on the grid.
+    if (this.worldMeta.cachedShadows !== this.fastMode) {
+      this.worldMeta.cachedShadows = this.fastMode;
+      this.renderer.shadowMap.enabled = true;
+      for (const car of this.cars)
+        car.mesh.traverse((o) => {
+          if (o.isMesh && !o.material.transparent)
+            o.castShadow = !this.fastMode;
+        });
+      this.renderer.shadowMap.needsUpdate = true;
+    }
+    if (!this.fastMode) this.renderer.shadowMap.needsUpdate = true;
 
     if (this.phase === "lobby" || !this.splitScreen) {
       this.renderer.setScissorTest(false);
@@ -2131,7 +2437,23 @@ class FaroTurboGame {
       cam.updateProjectionMatrix();
       this.renderer.setViewport(x, y, rw, rh);
       this.renderer.setScissor(x, y, rw, rh);
+      // A close pursuer must never block this driver's camera.
+      const focus = this.cars[i];
+      const vx = cam.position.x - focus.pos.x,
+        vz = cam.position.z - focus.pos.z;
+      for (const rival of this.cars) {
+        if (rival === focus) continue;
+        const dx = rival.pos.x - focus.pos.x,
+          dz = rival.pos.z - focus.pos.z;
+        const along = (dx * vx + dz * vz) / (vx * vx + vz * vz);
+        rival.mesh.visible = !(
+          along > 0.12 &&
+          along < 1.27 &&
+          Math.hypot(dx - along * vx, dz - along * vz) < 2.4
+        );
+      }
       this.renderer.render(this.scene, cam);
+      for (const rival of this.cars) rival.mesh.visible = true;
     }
     this.renderer.setScissorTest(false);
   }

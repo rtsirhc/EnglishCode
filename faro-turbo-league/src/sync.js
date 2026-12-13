@@ -101,7 +101,7 @@ export const POWER_LIST = Object.values(POWERS);
 export const MODES = [
   {
     id: "race",
-    title: "Faro Micro Grand Prix",
+    title: "Faro Grand Prix",
     badge: "RACE",
     icon: "🏁",
     accent: "#29b6ff",

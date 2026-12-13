@@ -23,3 +23,9 @@ and strong blue track pants. Formal dress combines a white shirt with dark navy 
 or a skirt. The game shows these combinations on the seated drivers. Helmet colors,
 gloves and kart numbers identify the racing teams.
 No student names, student photographs, faces, or assessment data are bundled.
+
+## Skyway edition
+
+- [Matthew Berman’s game demonstrations](https://youtu.be/TcFllBLc8F0?t=746) informed the emphasis on a legible chase camera, responsive rider motion and a continuous 3D setting for the title screen. The game bundles no frames, audio or models from the video.
+- The elevated circuit, striped balloons, spectator stands and sky are original scenery. The panorama is a procedurally rendered upper hemisphere of clouds and mountain strata. It is an artistic interpretation of the region.
+- Barlow Condensed is distributed locally under the [SIL Open Font License](src/assets/Barlow-OFL.txt) from the Fontsource package. All fonts, meshes, artwork and effects work without a runtime CDN.

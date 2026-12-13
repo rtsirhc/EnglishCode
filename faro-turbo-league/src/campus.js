@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import ridgeUrl from "./assets/sierra.webp";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
 // Visual references and confidence are documented in REFERENCES.md. Architecture
@@ -51,7 +52,8 @@ function sign(text, sub, w = 1024) {
 // Merge geometry by material once. Hundreds of facade details cost a handful of draws.
 export function batchStatic(group) {
   const buckets = new Map();
-  group.updateMatrixWorld(true);
+  group.updateWorldMatrix(true, true);
+  const local = new THREE.Matrix4().copy(group.matrixWorld).invert();
   group.traverse((o) => {
     let dynamic = false;
     for (let p = o; p && p !== group; p = p.parent) {
@@ -72,7 +74,7 @@ export function batchStatic(group) {
         });
       const b = buckets.get(key);
       let g = o.geometry.clone();
-      g.applyMatrix4(o.matrixWorld);
+      g.applyMatrix4(o.matrixWorld).applyMatrix4(local);
       g = g.index ? g.toNonIndexed() : g;
       b.parts.push(g);
       b.objects.push(o);
@@ -171,15 +173,15 @@ export function buildCampus(parent, mode) {
   const tree = (x, z, scale = 1) => {
     box(x, 0.5, z, 4 * scale, 1, 4 * scale, "gray");
     box(x, 3.5 * scale, z, 0.75 * scale, 6 * scale, 0.75 * scale, "wood");
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 7; i++) {
       const o = new THREE.Mesh(
-        new THREE.SphereGeometry((3.2 - i * 0.3) * scale, 14, 10),
+        new THREE.IcosahedronGeometry((2.8 - i * 0.11) * scale, 1),
         i % 2 ? m.leaf2 : m.leaf,
       );
       o.position.set(
-        x + (i - 1) * 1.2 * scale,
-        (7 + i * 0.8) * scale,
-        z + Math.sin(i * 3) * scale,
+        x + Math.cos(i * 2.4) * 2.6 * scale,
+        (6 + i * 0.64) * scale,
+        z + Math.sin(i * 2.4) * 2.6 * scale,
       );
       o.castShadow = true;
       g.add(o);
@@ -211,7 +213,7 @@ export function buildCampus(parent, mode) {
   for (let i = 0; i < 86; i++) {
     const a = (i / 86) * Math.PI * 2,
       r = 144 + 10 * Math.sin(3 * i);
-    const h = 6 + ((i * 17) % 13);
+    const h = 4 + ((i * 17) % 9);
     const block = new THREE.Group();
     block.position.set(r * Math.sin(a), 0, r * Math.cos(a));
     block.rotation.y = a;
@@ -225,6 +227,10 @@ export function buildCampus(parent, mode) {
     facade(h - 2, -5.04, 8, 1.5, 0.15, m.glass);
     if (i % 4 === 0) facade(h + 1.2, 0, 3, 2.4, 3, m.metal);
   }
+  // Spectators are grouped by shirt color and share a small set of materials.
+  const crowd = [m.red, m.white, m.metal, m.glass, m.wood];
+  const skin = new THREE.MeshLambertMaterial({ color: 0xeaa579 });
+  const headGeo = new THREE.IcosahedronGeometry(0.32, 0);
   // Bleachers and alternating school-color seats facing the course.
   const tribune = (x, z, angle) => {
     const stand = new THREE.Group();
@@ -243,6 +249,27 @@ export function buildCampus(parent, mode) {
         const color = ["red", "white", "metal"][(i + row * 2) % 3];
         seat(x, y, z, 1.52, 0.33, 1.3, color);
         seat(x, y + 0.55, z - 0.55, 1.52, 1.05, 0.22, color);
+        if ((i + row * 4) % 7 === 0) continue;
+        const raised = ((i * 3 + row) % 3) * 0.19;
+        const shirt = crowd[(i * 7 + row) % 5];
+        seat(x, y + 0.65 + raised, z, 0.82, 1.02, 0.61, shirt);
+        const head = new THREE.Mesh(headGeo, skin);
+        head.position.set(x, y + 1.36 + raised, z);
+        stand.add(head);
+        seat(x, y + 1.6 + raised, z, 0.62, 0.22, 0.74, shirt);
+        for (const side of [-1, 1]) {
+          const arm = box(
+            x + 0.52 * side,
+            y + 0.93 + raised * 2,
+            z + 0.16,
+            0.23,
+            0.9,
+            0.25,
+            shirt,
+          );
+          arm.rotation.z = side * (raised > 0.1 ? -0.44 : 0.35);
+          stand.add(arm);
+        }
       }
     }
     for (const x of [-16, 0, 16]) seat(x, 5, -7.5, 0.4, 10, 0.4, "metal");
@@ -288,7 +315,7 @@ export function buildCampus(parent, mode) {
   batchStatic(g);
   parent.add(g);
 }
-export function addCircuitFurniture(group, meta) {
+export function addCircuitFurniture(group, meta, elevation) {
   const curve = meta.trackCurve;
   if (!curve) return;
   const g = new THREE.Group();
@@ -296,27 +323,6 @@ export function addCircuitFurniture(group, meta) {
     color: 0xf2eadb,
     roughness: 0.68,
   });
-  const redMat = new THREE.MeshStandardMaterial({
-    color: 0xb93d42,
-    roughness: 0.7,
-  });
-  for (let i = 0; i < 110; i++) {
-    const t = i / 110,
-      p = curve.getPointAt(t),
-      tan = curve.getTangentAt(t),
-      r = new THREE.Vector3(-tan.z, 0, tan.x);
-    for (const side of [-1, 1]) {
-      const block = new THREE.Mesh(
-        new THREE.BoxGeometry(1, 1.35, 3.9),
-        i % 4 < 2 ? railMat : redMat,
-      );
-      block.position.copy(p).addScaledVector(r, side * 11);
-      block.position.y = 0.7;
-      block.rotation.y = Math.atan2(tan.x, tan.z);
-      block.castShadow = true;
-      g.add(block);
-    }
-  }
   // Strings of triangular pennants dip over the track on each side of the campus.
   const pennants = [],
     colors = [];
@@ -331,13 +337,13 @@ export function addCircuitFurniture(group, meta) {
       center
         .clone()
         .addScaledVector(normal, 26 * (u - 0.5))
-        .setY(10 - 2.7 * Math.sin(Math.PI * u));
+        .setY(elevation(t) + 10 - 2.7 * Math.sin(Math.PI * u));
     for (const u of [0, 1]) {
       const pole = new THREE.Mesh(
         new THREE.CylinderGeometry(0.13, 0.18, 10, 6),
         railMat,
       );
-      pole.position.copy(point(u)).setY(5);
+      pole.position.copy(point(u)).setY(elevation(t) + 5);
       g.add(pole);
     }
     const cord = new THREE.Mesh(
@@ -396,113 +402,119 @@ export function addCircuitFurniture(group, meta) {
         side: THREE.DoubleSide,
       }),
     );
-    arrow.position.set(p.x - tan.z * 13, 3.2, p.z + tan.x * 13);
+    arrow.position.set(p.x - tan.z * 13, 3.2 + elevation(t), p.z + tan.x * 13);
     arrow.rotation.y = Math.atan2(tan.x, tan.z) + Math.PI + 0.6;
     group.add(arrow);
   }
 }
 export function buildSky(scene) {
-  scene.background = new THREE.Color(0xaecbd2);
-  scene.fog = new THREE.Fog(0xc5d5d0, 135, 340);
+  scene.background = new THREE.Color(0x93d6fc);
+  scene.fog = new THREE.FogExp2(0xffd9b8, 0.0053);
+  const skyMap = new THREE.TextureLoader().load(ridgeUrl);
+  skyMap.colorSpace = THREE.SRGBColorSpace;
+  skyMap.wrapS = THREE.RepeatWrapping;
+  // The panorama contains the upper hemisphere. The camera stays at its centre.
+  const dome = new THREE.SphereGeometry(1, 128, 64);
+  const uv = dome.attributes.uv;
+  for (let i = 0; i < uv.count; i++)
+    uv.setXY(i, 0.5 - uv.getX(i), Math.max(0, 1 - (1 - uv.getY(i)) * 1.91));
   const sky = new THREE.Mesh(
-    new THREE.SphereGeometry(296, 24, 16),
-    new THREE.ShaderMaterial({
+    dome,
+    new THREE.MeshBasicMaterial({
+      map: skyMap,
       side: THREE.BackSide,
       depthWrite: false,
-      uniforms: {
-        top: { value: new THREE.Color("#0088dd") },
-        horizon: { value: new THREE.Color("#fff2d5") },
-      },
       toneMapped: false,
-      vertexShader: `varying vec3 vPos;
-        void main(){vPos=position;
-          vec4 p=projectionMatrix*viewMatrix*vec4(position,0.);
-          gl_Position=p.xyww;}`,
-      fragmentShader: `uniform vec3 top;uniform vec3 horizon;varying vec3 vPos;
-        void main(){
-          vec3 d=normalize(vPos);
-          float h=smoothstep(-.04,.55,d.y);
-          vec3 color=mix(horizon,top,pow(h,.44));
-          float sun=max(0.,dot(d,normalize(vec3(-.74,.37,.65))));
-          color+=vec3(1.,.74,.39)*(.45*pow(sun,32.)+2.*pow(sun,1100.));
-          gl_FragColor=vec4(color,1.);
-          #include <colorspace_fragment>
-        }`,
+      fog: false,
     }),
   );
+  sky.scale.setScalar(350);
+  sky.frustumCulled = false;
+  sky.renderOrder = -1;
+  sky.onBeforeRender = (_r, _s, cam) => {
+    sky.position.copy(cam.position);
+    sky.updateMatrixWorld(true);
+  };
   scene.add(sky);
-  const g = new THREE.Group();
-  // Continuous ridgelines instead of repeated pyramids. A rocky, layered horizon.
-  for (let layer = 0; layer < 3; layer++) {
-    const positions = [],
-      indices = [],
-      colors = [],
-      count = 180;
-    const rock = new THREE.Color([0x738f91, 0x8b9d99, 0xacb5a8][layer]);
-    for (let i = 0; i <= count; i++) {
-      const a = (i / count) * Math.PI * 2,
-        r = 210 + layer * 38;
-      const ridge =
-        23 +
-        layer * 5 +
-        Math.pow(Math.sin(a * 2.5 + 0.5), 2) * 24 +
-        Math.sin(a * 11) * 5 +
-        Math.sin(a * 27) * 2;
-      for (let j = 0; j < 4; j++) {
-        const fraction = j / 3,
-          rr = r + (1 - fraction) * 32;
-        positions.push(
-          Math.cos(a) * rr,
-          ridge * fraction - 3,
-          Math.sin(a) * rr,
-        );
-        const shade = 0.62 + fraction * 0.4 + 0.12 * Math.sin(a * 49 + j * 0.6);
-        colors.push(rock.r * shade, rock.g * shade, rock.b * shade);
-      }
-      if (i < count)
-        for (let j = 0; j < 3; j++) {
-          const n = i * 4 + j;
-          indices.push(n, n + 4, n + 1, n + 1, n + 4, n + 5);
-        }
-    }
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute(
-      "position",
-      new THREE.Float32BufferAttribute(positions, 3),
-    );
-    geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
-    geometry.setIndex(indices);
-    geometry.computeVertexNormals();
-    g.add(
-      new THREE.Mesh(
-        geometry,
-        new THREE.MeshBasicMaterial({
-          vertexColors: true,
-          side: THREE.DoubleSide,
-        }),
-      ),
-    );
-  }
-  // Cumulus banks with a shaded underside.
-  const cloudMat = new THREE.MeshLambertMaterial({
-    color: 0xfffaf6,
-    emissive: 0xb8c8dc,
+  // Segmented balloons with sewn gores, contrasting belts, ropes and baskets.
+  const balloons = new THREE.Group();
+  const fabric = new THREE.MeshLambertMaterial({
+    vertexColors: true,
+    emissive: 0x291016,
   });
-  for (let i = 0; i < 15; i++) {
-    const a = i * 2.4;
-    for (let j = -2; j <= 2; j++) {
-      const o = new THREE.Mesh(new THREE.SphereGeometry(9, 10, 7), cloudMat);
-      o.scale.set(1.44, 1 - 0.31 * Math.abs(j), 1);
-      o.position.set(
-        Math.cos(a) * 174 - Math.sin(a) * j * 10,
-        55 + (i % 4) * 11 + Math.cos(j) * 3,
-        Math.sin(a) * 174 + Math.cos(a) * j * 10,
+  const wicker = new THREE.MeshLambertMaterial({ color: 0x663c24 });
+  for (let i = 0; i < 11; i++) {
+    const a = i * 2.4,
+      radius = 120 + 12 * (i % 4),
+      scale = 0.7 + 0.15 * (i % 5);
+    const b = new THREE.Group();
+    b.position.set(
+      radius * Math.sin(a),
+      32 + ((i * 19) % 36),
+      radius * Math.cos(a),
+    );
+    b.scale.setScalar(scale);
+    const geometry = new THREE.LatheGeometry(
+      [
+        [1.35, -8],
+        [2, -6],
+        [5, -2],
+        [6.15, 1],
+        [6.2, 3],
+        [5.6, 5.5],
+        [4, 7],
+        [2, 7.8],
+        [0, 8],
+      ].map(([x, y]) => new THREE.Vector2(x, y)),
+      64,
+    ).toNonIndexed();
+    const pos = geometry.attributes.position,
+      colors = [];
+    const palette = [0xf52d43, 0x1067dc, 0xff9638, 0x17b799];
+    for (let k = 0; k < pos.count; k += 3) {
+      const u =
+        geometry.attributes.uv.getX(k) +
+        geometry.attributes.uv.getX(k + 1) +
+        geometry.attributes.uv.getX(k + 2);
+      const stripe = Math.floor((u * 16) / 3);
+      const y = pos.getY(k) + pos.getY(k + 1) + pos.getY(k + 2);
+      const color = new THREE.Color(
+        y < -17
+          ? 0x25365e
+          : y > 3 && y < 10
+            ? 0xffc53f
+            : stripe % 2
+              ? palette[i % 4]
+              : 0xfff1d8,
       );
-      g.add(o);
+      for (let m = k; m < k + 3; m++) {
+        const bulge =
+          1 +
+          0.045 *
+            Math.sin(Math.PI * ((geometry.attributes.uv.getX(m) * 16) % 1));
+        pos.setXYZ(m, pos.getX(m) * bulge, pos.getY(m), pos.getZ(m) * bulge);
+        colors.push(...color.toArray());
+      }
     }
+    geometry.computeVertexNormals();
+    geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+    b.add(new THREE.Mesh(geometry, fabric));
+    const basket = new THREE.Mesh(new THREE.BoxGeometry(2.1, 1.6, 2.1), wicker);
+    basket.position.y = -10.7;
+    b.add(basket);
+    for (let side of [-1, 1]) {
+      const line = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.08, 0.08, 2.4, 4),
+        basket.material,
+      );
+      line.position.set(side, -9, 0);
+      b.add(line);
+    }
+    balloons.add(b);
   }
-  batchStatic(g);
-  scene.add(g);
+  batchStatic(balloons);
+  scene.add(balloons);
+  scene.userData.balloons = balloons;
 }
 export function disposeTree(root) {
   const geometries = new Set(),

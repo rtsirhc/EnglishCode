@@ -59,6 +59,7 @@ try {
   await arena.evaluate(() => {
     faroGame.isBot = [false, false, false, false];
     faroGame.startMatch("race");
+    faroGame.worldMeta.itemCrates.forEach((crate) => (crate.cooldown = 60));
     faroGame.countdownTimer = -0.4;
   });
   await crew.waitForFunction(
@@ -103,6 +104,25 @@ try {
   console.log(
     "PASS all four crews can solve; acknowledged power delivery; pilot activates",
   );
+  // Two more deliveries activate the paired crew/pilot reward on the third use.
+  for (let usage = 2; usage <= 3; usage++) {
+    await crew.evaluate(() => {
+      const c = faroEngineers.crews[0];
+      if (c.workshop) for (const n of c.sequence) faroEngineers.answer(0, n);
+      else faroEngineers.answer(0, c.question.answer);
+    });
+    await crew.click("#crew-0 .send-power");
+    await arena.waitForFunction(() => faroGame.cars[0].fromCrew);
+    await arena.keyboard.press("e", { delay: 85 });
+    await crew.waitForFunction(
+      (n) => faroEngineers.liveState.cars[0].crewUses === n,
+      usage,
+    );
+  }
+  assert.ok(
+    await crew.evaluate(() => faroEngineers.liveState.cars[0].teamTurbo),
+  );
+  console.log("PASS team turbo requires three powers delivered and activated");
   await crew.click("#btn-console-pause");
   await arena.waitForFunction(() => faroGame.paused);
   await crew.waitForFunction(() => faroEngineers.liveState.paused);
@@ -251,13 +271,25 @@ try {
   );
   await arena.waitForTimeout(100);
   assert.equal(await arena.evaluate(() => faroGame.cars[0].heldPower), null);
+  await arena.evaluate(() => faroGame.startMatch("race"));
+  await arena.waitForTimeout(500);
+  const baseline = await arena.evaluate(() => ({
+    ...faroGame.renderer.info.memory,
+  }));
   await arena.evaluate(() => {
     for (let i = 0; i < 4; i++) faroGame.startMatch("race");
   });
   await arena.waitForTimeout(400);
   const memory = await arena.evaluate(() => faroGame.renderer.info.memory);
   console.log("STATS", JSON.stringify(stats), "RESTART MEMORY", memory);
-  assert.ok(memory.geometries < 210, "restarts should dispose world geometry");
+  assert.ok(
+    memory.geometries < 210 && memory.geometries <= baseline.geometries + 2,
+    "restarts should dispose world geometry",
+  );
+  assert.ok(
+    memory.textures <= baseline.textures + 1,
+    "restarts should release texture maps",
+  );
   // Responsive engineer console remains usable on iPhone-sized width.
   await crew.setViewportSize({ width: 414, height: 736 });
   await crew.screenshot({ path: "/tmp/faro-engineers-mobile.png" });
@@ -338,6 +370,45 @@ try {
   });
   console.log(
     "PASS 4 virtual gamepads with engineer window focused (physical controllers untested)",
+  );
+  await arena.evaluate(() => {
+    const g = faroGame;
+    g.startMatch("race");
+    g.phase = "playing";
+    g.isBot.fill(true);
+    // Step the simulation without waiting for real-time frames.
+    const track = g.worldMeta.trackCurve;
+    const c = g.cars[0],
+      p = track.getPointAt(0.49),
+      d = track.getTangentAt(0.49);
+    c.pos.copy(p);
+    c.heading = Math.atan2(d.x, d.z);
+    c.speed = 34;
+    c.trackT = 0.49;
+    c.vel.copy(d).multiplyScalar(34);
+    for (let i = 0; i < 120; i++) {
+      g.updateSingleCar(c, 1 / 60);
+      if (c.reward === "PERFECT LANDING") break;
+    }
+    if (c.reward !== "PERFECT LANDING" || !c.grounded || c.pos.y < 5)
+      throw Error("skyway air spin + elevated landing");
+    g.startMatch("race");
+    g.phase = "playing";
+    for (let i = 0; i < 60 * 45; i++) {
+      for (const car of g.cars) g.updateSingleCar(car, 1 / 60);
+      g.resolveCarCollisions();
+      g.updateRaceProgress();
+    }
+    if (g.cars.some((c) => c.completedLaps < 2 || !Number.isFinite(c.pos.y)))
+      throw Error("Endurance laps: " + g.cars.map((c) => c.completedLaps));
+    g.finishMatch();
+  });
+  await arena.waitForTimeout(400);
+  await arena.screenshot({ path: "/tmp/ftl-finish.png" });
+  await arena.click("#btn-finish-again");
+  await arena.waitForFunction(() => faroGame.phase === "lobby");
+  console.log(
+    "PASS skyway spin, landing, 45 simulated seconds, results and lobby",
   );
   console.log("FAILED REQUESTS", failed, "ERRORS", errors);
   assert.equal(failed.length, 0);

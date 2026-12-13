@@ -136,7 +136,12 @@ class EngineerConsole {
   }
   newQuestion(team) {
     const c = this.crews[team];
-    c.question = pickQuestion(this.grade, c.used);
+    const visible = new Set(
+      this.crews
+        .filter((other) => other !== c && !other.workshop && !other.charged)
+        .map((other) => other.question?.index),
+    );
+    c.question = pickQuestion(this.grade, c.used, visible);
     c.charged = false;
     c.feedback = "";
     c.wrong = -1;
@@ -284,7 +289,15 @@ class EngineerConsole {
     card.querySelector(".car-status").textContent = car
       ? `${s.modeId === "soccer" ? s.soccerScore.blue + "–" + s.soccerScore.orange + " · " : car.rank ? "#" + car.rank + " · " : ""}${car.frozen ? "FROZEN" : car.boosted ? "TURBO" : car.pitActive ? "IN SERVICE" : car.heldPower ? car.heldPower.toUpperCase() + " READY" : Math.round(car.speed || 0) + " KM/H"}`
       : "Waiting for pilot";
-    card.querySelector(".crew-credit").textContent = `${c.solved} SENT`;
+    const used = car?.crewUses ?? 0;
+    card.style.setProperty(
+      "--charge",
+      (car?.teamTurbo ? 100 : ((used % 3) * 100) / 3) + "%",
+    );
+    card.classList.toggle("team-turbo", !!car?.teamTurbo);
+    card.querySelector(".crew-credit").textContent = car?.teamTurbo
+      ? "TEAM TURBO!"
+      : `${car?.crewDeliveries ?? 0} SENT  •  TURBO ${used % 3}/3`;
     card.querySelector(".mission-label").textContent = inPit
       ? `SERVICE BAY / TIRE ${car.pitBolts + 1} OF 4`
       : c.workshop

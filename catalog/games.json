@@ -2749,7 +2749,7 @@
         "Speaking"
       ],
       "theme": "arcade",
-      "description": "Campus Cup: four split-screen kart pilots and four simultaneous engineering crews. Drift for turbo through a Faro-inspired campus, play 2v2 soccer or steal the crown. Solve English and workshop challenges, equip your pilot and fit tires in animated pit service.",
+      "description": "Campus Cup: four split-screen kart pilots and four simultaneous engineering crews. Ride the slipstream, spin over the Faro skyway, play 2v2 soccer or steal the crown. Solve English and workshop challenges, equip your pilot and fit tires in animated pit service.",
       "entry": "/faro-turbo-league/index.html",
       "source": "faro",
       "contentModel": "fixed",
@@ -2769,7 +2769,7 @@
         "/faro-turbo-league/engineers.html",
         "/faro-turbo-league/fotos_faro/manifest.json"
       ],
-      "instructions": "Use Extend mode for two displays on one laptop. Open the Arena in Chrome, click Open Mission Control and move that window to the second display. Keep both windows visible in the same browser profile. Pilots: steer, accelerate with RT/A, drift with LB/B, use equipment with X/RB. Engineering crews solve simultaneous questions using QWE / ASD / JKL / IOP or teacher clicks; every third task is a wiring sequence. SEND equips the pilot, who chooses when to fire. Match sockets during pit service. P on the arena starts/releases service; Escape pauses. Rotate drivers between rounds.",
+      "instructions": "Use Extend mode for two displays on one laptop. Open the Arena in Chrome, click Open Mission Control and move that window to the second display. Keep both windows visible in the same browser profile. Pilots: steer, accelerate with RT/A, drift or spin in midair with LB/B, use equipment with X/RB. Stay behind another kart to draft. Every third crew power activated by the pilot earns a Team Turbo. Engineering crews solve simultaneous questions using QWE / ASD / JKL / IOP or teacher clicks; every third task is a wiring sequence. SEND equips the pilot, who chooses when to fire. Match sockets during pit service. P on the arena starts/releases service; Escape pauses. Rotate drivers between rounds.",
       "requirements": "Laptop with WebGL 2 and Chrome, one or two extended displays, up to four gamepads and a keyboard/mouse. Both role windows run on the same computer and browser profile; they do not synchronize across devices. No student phones or internet needed after download.",
       "tags": [
         "3d",

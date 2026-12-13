@@ -1,3 +1,16 @@
+@font-face {
+  font-family: Barlow;
+  src: url("./assets/barlow-condensed-latin-700-normal.woff2") format("woff2");
+  font-weight: 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: Apex;
+  src: url("./assets/barlow-condensed-latin-900-italic.woff2") format("woff2");
+  font-weight: 900;
+  font-style: italic;
+  font-display: swap;
+}
 :root {
   color-scheme: dark;
   --bg: #101b24;
@@ -477,5 +490,86 @@ kbd {
   .crew-options button {
     min-height: 34px;
     padding: 2px 4px;
+  }
+}
+
+:root {
+  --bg: #07152d;
+  --gold: #ffd336;
+}
+.console-header {
+  background: linear-gradient(115deg, #132e57, #07162f);
+  border-color: #395171;
+}
+.console-header h1,
+.crew-number,
+.crew-header h2,
+.console-live strong,
+.crew-actions button {
+  font-family: Apex, sans-serif;
+  font-style: italic;
+  font-weight: 900;
+}
+.crew-card {
+  background: linear-gradient(127deg, #18375b, #0b1c38 80%);
+  border-color: #37526f;
+  border-top-color: var(--team);
+}
+.crew-number {
+  font-size: 2em;
+}
+.crew-header h2 {
+  font-size: 1.18em;
+}
+.crew-options button {
+  background: #1d3a60;
+  border-color: #476489;
+}
+.crew-credit {
+  color: #e6f4ff;
+  letter-spacing: 0.056em;
+  font:
+    700 13px Barlow,
+    sans-serif;
+  position: relative;
+}
+.crew-credit:after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 4px;
+  bottom: -6px;
+  background: linear-gradient(
+    90deg,
+    var(--team) var(--charge),
+    #fff3 var(--charge)
+  );
+  border-radius: 1px;
+}
+.crew-actions button {
+  font-size: 14px;
+}
+.crew-card.charged {
+  border-color: var(--team);
+  box-shadow: inset 0 0 40px #44aeff20;
+}
+.crew-card.team-turbo,
+.crew-card.in-pit {
+  border-color: var(--gold);
+}
+.team-turbo .crew-credit {
+  color: var(--gold);
+  font-size: 17px;
+}
+@media (max-width: 1024px) {
+  .crew-credit {
+    font-size: 11px;
+  }
+  .crew-header {
+    gap: 6px;
+  }
+  .crew-header h2 {
+    font-size: 16px;
   }
 }

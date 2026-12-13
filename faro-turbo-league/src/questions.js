@@ -326,7 +326,7 @@ export const GRADE_BANKS = {
   },
 };
 
-export function pickQuestion(grade, usedIndices) {
+export function pickQuestion(grade, usedIndices, visible = new Set()) {
   const bank = GRADE_BANKS[grade] || GRADE_BANKS[1];
   const total = bank.questions.length;
   let available = [];
@@ -337,7 +337,10 @@ export function pickQuestion(grade, usedIndices) {
     usedIndices.clear();
     for (let i = 0; i < total; i++) available.push(i);
   }
-  const idx = available[Math.floor(Math.random() * available.length)];
+  // Keep each crew's cycle intact when only a shared prompt remains.
+  const unique = available.filter(index => !visible.has(index));
+  const pool = unique.length ? unique : available;
+  const idx = pool[Math.floor(Math.random() * pool.length)];
   usedIndices.add(idx);
   return { index: idx, ...bank.questions[idx] };
 }

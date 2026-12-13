@@ -30,6 +30,10 @@ if the console is reloaded.
 - Pilot: stick = steer; RT / bottom face button = accelerate; LT = reverse;
   LB / right face button = drift; left face button / RB = use equipped power.
   Hold drift through a corner, then release to turn a charged drift into turbo.
+  Draft closely behind a driver traveling in the same direction for 0.9 seconds to
+  earn a slipstream boost. Press or hold the drift button during the first 0.45
+  seconds of the notebook jump to spin and earn a landing boost. The elevated
+  track uses the same height profile for the road, cars, camera and pickups.
 - Xbox letters appear on screen. Switch / Joy-Con button positions vary with the
   operating-system mapping. **Real pads still require a rehearsal on this laptop.**
 - Keyboard pilot 1: WASD, E power, Q drift. Pilot 2: arrows, right Shift power,
@@ -39,6 +43,9 @@ if the console is reloaded.
   Each team solves its own question. Correct answers charge a selected power.
   Press one of the team's keys again, or **SEND**, to equip the pilot. A held item
   is not overwritten; the crew keeps its charge until the pilot uses that item.
+  Each third crew item the pilot actually activates earns 2.4 seconds of extra
+  Team Turbo (up to six seconds total). Track pickups do not count. Both displays
+  show progress and reconnecting the console restores the arena's counter.
 - Every third engineering challenge is a four-step wiring sequence instead of
   a question. A wrong wire resets that sequence.
 - During pit service, match the highlighted numbered socket with the team's keys.
@@ -60,7 +67,7 @@ Rounded karts, helmeted pilots, directional shadows, a reference-inspired campus
 and hall, school crest, tiled courtyard, layered mountains, barrier detail, drifting,
 wheel animations, pooled particles, skid marks, boost FOV, minimap and speed HUD.
 Static decoration is merged by material and world resources are disposed on restart.
-After sustained slow frames, Auto reduces resolution and disables shadow mapping.
+After slow frames, Auto lowers resolution and caches the campus shadows. Moving karts keep contact shadows.
 HD/Fast can also be chosen manually. A readable recovery screen handles WebGL loss.
 
 All game code, textures, crest and sounds are local; no image/API/CDN request is

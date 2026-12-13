@@ -1,3 +1,4 @@
+import { elevation, slope, viaduct } from "./circuit.js";
 import * as THREE from "three";
 import { TEAMS } from "./sync.js";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
@@ -107,7 +108,7 @@ function makeNotebookTexture() {
     ctx.fillText("3rd: We are going to travel!", 84, 250);
     // Boost arrow drawn in highlighter
     ctx.fillStyle = "#ff9f1c";
-    ctx.font = "bold 42px sans-serif";
+    ctx.font = "italic 900 32px sans-serif";
     ctx.fillText("JUMP RAMP  ▲▲▲", 92, 390);
   });
 }
@@ -134,12 +135,19 @@ function makeChalkboardTexture() {
 }
 
 function makeTurfTexture() {
-  return makeCanvasTexture(512, 512, (ctx, w, h) => {
-    const stripes = 8;
+  return makeCanvasTexture(1536, 1024, (ctx, w, h) => {
+    ctx.scale(3, 2);
+    w = 512;
+    h = 512;
+    const stripes = 12;
     const sw = w / stripes;
     for (let i = 0; i < stripes; i++) {
       ctx.fillStyle = i % 2 === 0 ? "#114d3d" : "#155c49";
       ctx.fillRect(i * sw, 0, sw, h);
+    }
+    for (let i = 0; i < 115000; i++) {
+      ctx.fillStyle = i % 2 ? "#e0ff9528" : "#0014413a";
+      ctx.fillRect(Math.random() * w, Math.random() * h, 0.45, 1);
     }
     // Crisp stadium lines
     ctx.strokeStyle = "rgba(255,255,255,0.75)";
@@ -150,14 +158,14 @@ function makeTurfTexture() {
     ctx.lineTo(w / 2, h - 14);
     ctx.stroke();
     ctx.beginPath();
-    ctx.arc(w / 2, h / 2, 68, 0, Math.PI * 2);
+    ctx.ellipse(w / 2, h / 2, 58, 86, 0, 0, Math.PI * 2);
     ctx.stroke();
     // Penalty boxes
     ctx.strokeRect(14, h * 0.27, 74, h * 0.46);
     ctx.strokeRect(w - 88, h * 0.27, 74, h * 0.46);
     // Center emblem
     ctx.fillStyle = "rgba(255, 255, 255, 0.22)";
-    ctx.font = "bold 42px sans-serif";
+    ctx.font = "italic 900 32px sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillText("FARO", w / 2, h / 2);
@@ -688,7 +696,7 @@ export function createCarMesh(teamIndex) {
   bodyGroup.add(nose);
 
   // Open cockpit with a helmeted driver and race livery.
-  addKartDetails(bodyGroup, team);
+  const driver = addKartDetails(bodyGroup, team);
 
   // Rear GT spoiler wing
   const wing = new THREE.Mesh(
@@ -727,36 +735,112 @@ export function createCarMesh(teamIndex) {
     for (let n = 0; n < 3; n++)
       panel(side * 0.69, 1.27, -1.58 + 0.15 * n, 0.48, 0.075, 0.056, paintMat);
   }
+  // Side louvers, front air dam, roll hoop and split headlight cages.
+  panel(0, 1.29, -0.91, 1.05, 0.41, 0.22, darkMat);
+  for (const side of [-1, 1]) {
+    const sidePod = panel(
+      side * 1.09,
+      1.036,
+      -0.04,
+      0.38,
+      0.32,
+      1.29,
+      paintMat,
+    );
+    sidePod.rotation.z = side * 0.13;
+    panel(side * 0.71, 0.73, 2.89, 0.61, 0.29, 0.18, darkMat);
+    panel(side * 0.71, 0.85, 2.84, 0.69, 0.063, 0.22, paintMat);
+    for (let n = 0; n < 4; n++) {
+      const vent = panel(
+        side * 1.127,
+        1.21,
+        -0.4 + 0.17 * n,
+        0.23,
+        0.034,
+        0.09,
+        darkMat,
+      );
+      vent.rotation.x = 0.32;
+    }
+    for (let n = 0; n < 3; n++)
+      panel(
+        side * (0.1 + 0.115 * n),
+        0.634,
+        2.939,
+        0.052,
+        0.18,
+        0.04,
+        paintMat,
+      );
+  }
+  const arc = new THREE.Mesh(
+    new THREE.TorusGeometry(0.57, 0.064, 6, 18, Math.PI),
+    darkMat,
+  );
+  arc.position.set(0, 1.22, -0.942);
+  bodyGroup.add(arc);
   // Glowing headlights & taillights
   const headMat = new THREE.MeshBasicMaterial({ color: 0xfef9c3 });
   const tailMat = new THREE.MeshBasicMaterial({ color: 0xff2e4c });
   [-0.72, 0.72].forEach((lx) => {
     const hl = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.2, 0.14), headMat);
-    hl.position.set(lx, 0.76, 2.88);
+    hl.position.set(lx, 0.738, 2.942);
     bodyGroup.add(hl);
     const tl = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.2, 0.14), tailMat);
     tl.position.set(lx, 0.82, -2.18);
     bodyGroup.add(tl);
   });
 
+  batchStatic(driver);
   batchStatic(bodyGroup);
   const shadow = contactShadow();
   root.add(shadow);
 
   // 4 detachable/spinning wheels (slide outward during Pit Stop!)
-  const wheelGeo = new THREE.CylinderGeometry(0.59, 0.59, 0.58, 24);
+  const wheelGeo = new THREE.LatheGeometry(
+    [
+      [0.275, -0.3],
+      [0.48, -0.3],
+      [0.552, -0.286],
+      [0.59, -0.23],
+      [0.59, 0.23],
+      [0.552, 0.286],
+      [0.48, 0.3],
+      [0.275, 0.3],
+    ].map(([r, y]) => new THREE.Vector2(r, y)),
+    28,
+  );
   wheelGeo.rotateZ(Math.PI / 2);
   const rimGeo = new THREE.CylinderGeometry(0.35, 0.35, 0.61, 16);
   rimGeo.rotateZ(Math.PI / 2);
   const tireMat = new THREE.MeshStandardMaterial({
-    color: 0x111827,
-    roughness: 0.85,
+    map: makeCanvasTexture(512, 128, (c) => {
+      c.fillStyle = "#343853";
+      c.fillRect(0, 0, 512, 128);
+      for (const y of [56, 64, 72]) {
+        c.fillStyle = "#0b0e17";
+        c.fillRect(0, y - 2, 512, 3);
+        c.fillStyle = "#535568";
+        c.fillRect(0, y, 512, 1);
+      }
+      for (const y of [12, 114]) {
+        c.fillStyle = "#e7e3bd";
+        c.fillRect(0, y, 512, 1);
+        c.fillStyle = "#e5bb4e";
+        c.fillRect(0, y + 3, 512, 1);
+        c.font = "bold italic 13px sans-serif";
+        c.textAlign = "center";
+        for (const x of [64, 320])
+          c.fillText("TURBO   / /", x, y === 12 ? 30 : 108);
+      }
+    }),
+    roughness: 0.79,
   });
   const spokes = makeCanvasTexture(128, 128, (ctx) => {
     ctx.fillStyle = "#e5ebf1";
     ctx.fillRect(0, 0, 128, 128);
     ctx.translate(64, 64);
-    ctx.fillStyle = "#223445";
+    ctx.fillStyle = "#071123";
     ctx.beginPath();
     ctx.arc(0, 0, 55, 0, Math.PI * 2);
     ctx.fill();
@@ -787,7 +871,7 @@ export function createCarMesh(teamIndex) {
     wg.add(new THREE.Mesh(wheelGeo, tireMat));
     wg.add(new THREE.Mesh(rimGeo, rimMat));
     const hub = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.16, 0.16, 0.63, 8),
+      new THREE.CylinderGeometry(0.122, 0.122, 0.66, 8),
       paintMat,
     );
     hub.rotation.z = Math.PI / 2;
@@ -823,20 +907,49 @@ export function createCarMesh(teamIndex) {
   // Power VFX: Boost flames
   const boostGroup = new THREE.Group();
   boostGroup.visible = false;
+  const flameMap = makeCanvasTexture(128, 256, (ctx, w, h) => {
+    const halo = ctx.createLinearGradient(0, 0, w, 0);
+    for (const [t, c] of [
+      [0, "#ff3d0000"],
+      [0.23, "#ff67005e"],
+      [0.4, "#ffc133ec"],
+      [0.5, "#fffbe7"],
+      [0.6, "#ffc133ec"],
+      [0.77, "#ff67005e"],
+      [1, "#ff3d0000"],
+    ])
+      halo.addColorStop(t, c);
+    ctx.fillStyle = halo;
+    ctx.fillRect(0, 0, w, h);
+    ctx.globalCompositeOperation = "destination-in";
+    const fade = ctx.createLinearGradient(0, 0, 0, h);
+    fade.addColorStop(0, "#ffffff00");
+    fade.addColorStop(0.8, "#ffffff");
+    fade.addColorStop(1, "#ffffff00");
+    ctx.fillStyle = fade;
+    ctx.fillRect(0, 0, w, h);
+  });
   const flameMat = new THREE.MeshBasicMaterial({
-    color: 0xffa600,
+    map: flameMap,
     transparent: true,
-    opacity: 0.88,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    toneMapped: false,
   });
-  [-0.55, 0.55].forEach((fx) => {
-    const flame = new THREE.Mesh(
-      new THREE.ConeGeometry(0.32, 1.8, 8),
-      flameMat,
-    );
-    flame.rotation.x = -Math.PI / 2;
-    flame.position.set(fx, 0.68, -3.0);
-    boostGroup.add(flame);
-  });
+  boostGroup.position.z = -2.62;
+  for (const fx of [-0.72, 0.72]) {
+    for (const angle of [0, Math.PI * 0.5]) {
+      const flame = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.55, 3.6),
+        flameMat,
+      );
+      flame.rotation.set(-Math.PI / 2, 0, angle, "ZXY");
+      flame.position.set(fx, 0.65, -1.5);
+      boostGroup.add(flame);
+    }
+  }
+  batchStatic(boostGroup);
   bodyGroup.add(boostGroup);
 
   // Power VFX: 3D Ice Block (Freeze 3s)
@@ -894,8 +1007,8 @@ export function createCarMesh(teamIndex) {
   root.add(shockRing);
 
   // Crown VFX (visible when holding the crown in King of the Crown!)
-  const crownGroup = buildCrownMesh(0.8);
-  crownGroup.position.y = 2.85;
+  const crownGroup = buildCrownMesh(0.64);
+  crownGroup.position.y = 3.35;
   crownGroup.visible = false;
   bodyGroup.add(crownGroup);
 
@@ -911,6 +1024,7 @@ export function createCarMesh(teamIndex) {
 
   root.userData = {
     shadow,
+    driver,
     bodyGroup,
     wheels,
     pitJack,
@@ -947,7 +1061,18 @@ export function buildCrownMesh(scale = 1) {
     const spike = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.95, 5), gold);
     spike.position.set(Math.cos(a) * 0.95, 0.68, Math.sin(a) * 0.95);
     g.add(spike);
+    const gem = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.17),
+      new THREE.MeshStandardMaterial({
+        color: 0xe5293e,
+        emissive: 0x851024,
+        metalness: 0.3,
+      }),
+    );
+    gem.position.set(Math.cos(a) * 1.08, 0, Math.sin(a) * 1.08);
+    g.add(gem);
   }
+  batchStatic(g);
   g.scale.setScalar(scale);
   return g;
 }
@@ -1008,7 +1133,8 @@ export function buildModeWorld(scene, modeId) {
   }
 
   if (modeId === "race") {
-    addCircuitFurniture(worldGroup, meta);
+    addCircuitFurniture(worldGroup, meta, elevation);
+    viaduct(worldGroup, meta);
     addSchoolHall(worldGroup, meta);
   }
   meta.itemCrates.forEach((c) => (c.mesh.userData.dynamic = true));
@@ -1025,6 +1151,7 @@ export function buildModeWorld(scene, modeId) {
 function buildRaceArena(group, meta) {
   const curve = createTrackCurve();
   meta.trackCurve = curve;
+  meta.trackLength = curve.getLength();
   const segments = 160;
   const roadTex = makeAsphaltTexture();
   roadTex.wrapS = roadTex.wrapT = THREE.RepeatWrapping;
@@ -1052,9 +1179,17 @@ function buildRaceArena(group, meta) {
       });
     }
 
+    const height = elevation(t);
     const leftPt = pt.clone().addScaledVector(right, -TRACK_HALF_WIDTH);
     const rightPt = pt.clone().addScaledVector(right, TRACK_HALF_WIDTH);
-    positions.push(leftPt.x, 0.04, leftPt.z, rightPt.x, 0.04, rightPt.z);
+    positions.push(
+      leftPt.x,
+      height + 0.04,
+      leftPt.z,
+      rightPt.x,
+      height + 0.04,
+      rightPt.z,
+    );
     uvs.push(0, i * 0.45, 1, i * 0.45);
 
     // Outer & inner neon/red-white curb strips
@@ -1068,7 +1203,14 @@ function buildRaceArena(group, meta) {
       const outer = pt
         .clone()
         .addScaledVector(right, side * (TRACK_HALF_WIDTH + 1.4));
-      curbPositions.push(inner.x, 0.08, inner.z, outer.x, 0.25, outer.z);
+      curbPositions.push(
+        inner.x,
+        height + 0.08,
+        inner.z,
+        outer.x,
+        height + 0.25,
+        outer.z,
+      );
       curbColors.push(cR, cG, cB, cR, cG, cB);
     });
 
@@ -1178,7 +1320,8 @@ function buildRaceArena(group, meta) {
       roughness: 0.6,
     }),
   );
-  notebookRamp.position.set(rampPt.x, 0.55, rampPt.z);
+  notebookRamp.position.set(rampPt.x, elevation(0.5) + 0.52, rampPt.z);
+  notebookRamp.rotation.order = "YXZ";
   notebookRamp.rotation.y = rampAngle;
   notebookRamp.rotation.x = -0.14;
   group.add(notebookRamp);
@@ -1237,9 +1380,13 @@ function buildRaceArena(group, meta) {
         opacity: 0.94,
       }),
     );
-    pad.rotation.x = -Math.PI / 2;
-    pad.rotation.z = -ang;
-    pad.position.set(p.x, 0.11, p.z);
+    pad.rotation.set(
+      -Math.PI / 2 + slope(bt, meta.trackLength),
+      ang + Math.PI,
+      0,
+      "YXZ",
+    );
+    pad.position.set(p.x, elevation(bt) + 0.23, p.z);
     group.add(pad);
     meta.boostPads.push({ x: p.x, z: p.z, radius: 4.3 });
   });
@@ -1253,9 +1400,15 @@ function buildRaceArena(group, meta) {
     const offset = idx % 2 === 0 ? -3.4 : 3.4;
     const pos = p.clone().addScaledVector(right, offset);
     const crate = createPowerCrateMesh();
-    crate.position.set(pos.x, 1.45, pos.z);
+    crate.position.set(pos.x, 1.45 + elevation(ct), pos.z);
     group.add(crate);
-    meta.itemCrates.push({ mesh: crate, x: pos.x, z: pos.z, cooldown: 0 });
+    meta.itemCrates.push({
+      mesh: crate,
+      x: pos.x,
+      z: pos.z,
+      baseY: elevation(ct),
+      cooldown: 0,
+    });
   });
 }
 
@@ -1310,22 +1463,65 @@ function buildSoccerArena(group, meta) {
     });
 
     // 3D Goal Box + Glowing Frame
-    const goalMat = new THREE.MeshBasicMaterial({
-      color: goalColor,
-      wireframe: true,
-    });
     const goalDepth = 7.5;
-    const goalBox = new THREE.Mesh(
-      new THREE.BoxGeometry(goalDepth, 7.5, goalHalf * 2),
-      goalMat,
+    const dir = isOrangeGoal ? 1 : -1;
+    // A net behind the goal line, open at the front.
+    const net = makeCanvasTexture(
+      128,
+      128,
+      (c, w, h) => {
+        c.strokeStyle = "#ffffffca";
+        c.lineWidth = 3;
+        for (let i = 0; i <= 4; i++) {
+          c.beginPath();
+          c.moveTo(i * 32, 0);
+          c.lineTo(i * 32, h);
+          c.moveTo(0, i * 32);
+          c.lineTo(w, i * 32);
+          c.stroke();
+        }
+      },
+      5,
+      2,
     );
-    goalBox.position.set(
-      wx + (isOrangeGoal ? goalDepth / 2 : -goalDepth / 2),
-      3.75,
-      0,
+    const cloth = new THREE.MeshBasicMaterial({
+      map: net,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.64,
+      depthWrite: false,
+    });
+    const frame = new THREE.MeshBasicMaterial({
+      color: goalColor,
+      toneMapped: false,
+    });
+    const back = new THREE.Mesh(
+      new THREE.PlaneGeometry(2 * goalHalf, 7.5),
+      cloth,
     );
-    group.add(goalBox);
-
+    back.position.set(wx + dir * goalDepth, 3.75, 0);
+    back.rotation.y = Math.PI / 2;
+    group.add(back);
+    for (const side of [-1, 1]) {
+      const wing = new THREE.Mesh(
+        new THREE.PlaneGeometry(goalDepth, 7.5),
+        cloth,
+      );
+      wing.position.set(wx + (dir * goalDepth) / 2, 3.75, side * goalHalf);
+      group.add(wing);
+      const post = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.39, 0.39, 7.5, 12),
+        frame,
+      );
+      post.position.set(wx, 3.75, side * goalHalf);
+      group.add(post);
+      const brace = new THREE.Mesh(
+        new THREE.BoxGeometry(goalDepth, 0.25, 0.25),
+        frame,
+      );
+      brace.position.set(wx + (dir * goalDepth) / 2, 7.5, side * goalHalf);
+      group.add(brace);
+    }
     const crossbar = new THREE.Mesh(
       new THREE.BoxGeometry(0.8, 0.8, goalHalf * 2 + 1),
       new THREE.MeshBasicMaterial({ color: goalColor }),
@@ -1475,8 +1671,29 @@ function buildCrownArena(group, meta) {
 
   // 4 Neon Pillars inside arena for fun cat-and-mouse jukes
   const pillarMat = new THREE.MeshStandardMaterial({
-    color: 0x223656,
-    roughness: 0.4,
+    map: makeCanvasTexture(1024, 320, (ctx, w, h) => {
+      ctx.fillStyle = "#122855";
+      ctx.fillRect(0, 0, w, h);
+      for (const x of [0, 256, 512, 768]) {
+        ctx.fillStyle = "#ffc634";
+        ctx.beginPath();
+        ctx.moveTo(x + 57, 111);
+        ctx.lineTo(x + 91, 145);
+        ctx.lineTo(x + 128, 84);
+        ctx.lineTo(x + 164, 145);
+        ctx.lineTo(x + 201, 111);
+        ctx.lineTo(x + 186, 191);
+        ctx.lineTo(x + 70, 191);
+        ctx.fill();
+        ctx.fillRect(x + 70, 200, 116, 10);
+        ctx.fillStyle = "#1b5894";
+        ctx.fillRect(x + 10, 0, 8, h);
+      }
+      ctx.fillStyle = "#ffc634";
+      ctx.fillRect(0, 32, w, 8);
+      ctx.fillRect(0, h - 42, w, 8);
+    }),
+    roughness: 0.37,
   });
   const capMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
   [
@@ -1498,6 +1715,10 @@ function buildCrownArena(group, meta) {
     cap.rotation.x = Math.PI / 2;
     cap.position.set(px, 6.8, pz);
     group.add(cap);
+    const foot = cap.clone();
+    foot.position.y = 0.5;
+    group.add(foot);
+    p.castShadow = true;
   });
 
   // 4 Boost Pads
@@ -1510,7 +1731,7 @@ function buildCrownArena(group, meta) {
   ].forEach(([bx, bz]) => {
     const pad = new THREE.Mesh(
       new THREE.CircleGeometry(3.4, 16),
-      new THREE.MeshBasicMaterial({ map: boostTex, color: 0x22e58a }),
+      new THREE.MeshBasicMaterial({ map: boostTex, toneMapped: false }),
     );
     pad.rotation.x = -Math.PI / 2;
     pad.position.set(bx, 0.09, bz);
@@ -1575,9 +1796,9 @@ function createPowerCrateMesh() {
 export function createBaseScene() {
   const scene = new THREE.Scene();
   buildSky(scene);
-  scene.add(new THREE.HemisphereLight(0xd5edff, 0x7e8967, 1.1));
-  const sun = new THREE.DirectionalLight(0xffe2b7, 3.1);
-  sun.position.set(-65, 95, 65);
+  scene.add(new THREE.HemisphereLight(0xfff5fe, 0x9c899c, 1.62));
+  const sun = new THREE.DirectionalLight(0xffdea1, 3.35);
+  sun.position.set(-118, 70, 74);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
   Object.assign(sun.shadow.camera, {
@@ -1591,6 +1812,8 @@ export function createBaseScene() {
   sun.shadow.bias = -0.0005;
   sun.shadow.normalBias = 0.15;
   scene.add(sun);
-  scene.add(new THREE.DirectionalLight(0xb4def4, 0.45));
+  const rim = new THREE.DirectionalLight(0x85caff, 1.05);
+  rim.position.set(60, 32, -75);
+  scene.add(rim);
   return scene;
 }

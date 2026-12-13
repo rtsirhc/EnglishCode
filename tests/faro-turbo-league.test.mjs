@@ -153,3 +153,18 @@ test("dual-screen transport deduplicates commands and keeps snapshots after a co
     Object.assign(globalThis, original);
   }
 });
+
+test("crew questions prefer distinct prompts and complete each grade bank", () => {
+  for (const grade of [1, 2, 3]) {
+    const used = new Set(),
+      visible = new Set();
+    for (let i = 0; i < 4; i++) {
+      const q = pickQuestion(grade, used, visible);
+      assert.ok(!visible.has(q.index));
+      visible.add(q.index);
+    }
+    const all = GRADE_BANKS[grade].questions.map((_, i) => i);
+    const last = new Set(all.slice(1));
+    assert.equal(pickQuestion(grade, last, new Set([0])).index, 0);
+  }
+});

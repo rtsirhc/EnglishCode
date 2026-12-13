@@ -89,10 +89,10 @@ export class RaceEffects {
       const d = this.dummy;
       d.position.set(
         car.pos.x + Math.cos(car.heading) * 1.2 * side,
-        0.075,
+        car.pos.y + 0.085,
         car.pos.z - Math.sin(car.heading) * 1.2 * side,
       );
-      d.rotation.set(-Math.PI / 2, 0, car.heading);
+      d.rotation.set(-Math.PI / 2 - car.incline, car.heading, 0, "YXZ");
       d.scale.set(1, 1, 1);
       d.updateMatrix();
       this.marks.setMatrixAt(this.markCursor++ % 180, d.matrix);
@@ -180,11 +180,18 @@ export function addKartDetails(body, team) {
     roughness: 0.23,
     metalness: 0.2,
   });
+  const driver = new THREE.Group();
+  driver.position.y = 1.45;
+  driver.userData.dynamic = true;
+  body.add(driver);
   const add = (geometry, material, x, y, z) => {
     const o = new THREE.Mesh(geometry, material);
     o.position.set(x, y, z);
     o.castShadow = true;
-    body.add(o);
+    if (y > 1.44 && z > -0.68 && z < 0.6) {
+      o.position.y -= 1.45;
+      driver.add(o);
+    } else body.add(o);
     return o;
   };
   // Seated uniforms described by the teacher. Keep the backrest below the shoulders.
@@ -283,22 +290,101 @@ export function addKartDetails(body, team) {
     -0.12,
   );
   helmet.scale.set(1, 0.96, 1.06);
-  const visor = add(
+  // A curved, mirrored face shield with a sky band and moving highlights.
+  const lens = canvasMap(256, 256, (c) => {
+    const gradient = c.createLinearGradient(0, 20, 0, 242);
+    for (const [t, color] of [
+      [0, "#101836"],
+      [0.23, "#177cbc"],
+      [0.42, "#65defb"],
+      [0.47, "#ffe4b2"],
+      [0.49, "#243958"],
+      [0.55, "#103154"],
+      [0.77, "#081129"],
+      [1, "#364471"],
+    ])
+      gradient.addColorStop(t, color);
+    c.fillStyle = gradient;
+    c.fillRect(0, 0, 256, 256);
+    for (const x of [47, 68, 189]) {
+      c.fillStyle = x === 68 ? "#fff9" : "#fff4";
+      c.beginPath();
+      c.moveTo(x, 35);
+      c.lineTo(x + 17, 37);
+      c.lineTo(x - 14, 113);
+      c.lineTo(x - 25, 110);
+      c.fill();
+    }
+  });
+  const shieldShape = (radius, start, span, material) => {
+    const o = add(
+      new THREE.SphereGeometry(
+        radius,
+        36,
+        12,
+        -0.14,
+        Math.PI + 0.28,
+        start * Math.PI,
+        Math.PI * span,
+      ),
+      material,
+      0,
+      2.68,
+      -0.12,
+    );
+    o.scale.z = 1.1;
+    return o;
+  };
+  shieldShape(0.573, 0.298, 0.307, dark);
+  shieldShape(
+    0.58,
+    0.324,
+    0.244,
+    new THREE.MeshMatcapMaterial({ matcap: lens, toneMapped: false }),
+  );
+  const jaw = add(
     new THREE.SphereGeometry(
       0.566,
-      20,
-      10,
-      -0.27,
-      Math.PI + 0.54,
-      Math.PI * 0.3,
-      Math.PI * 0.28,
+      28,
+      6,
+      0,
+      Math.PI,
+      0.61 * Math.PI,
+      0.18 * Math.PI,
     ),
-    dark,
+    helmetMat,
     0,
     2.68,
     -0.12,
   );
-  visor.scale.z = 1.08;
+  jaw.scale.z = 1.14;
+  for (let i = -2; i <= 2; i++) {
+    const vent = add(
+      new THREE.BoxGeometry(0.028, 0.084, 0.045),
+      dark,
+      i * 0.057,
+      2.405,
+      0.423 - i * i * 0.004,
+    );
+    vent.rotation.x = 0.48;
+  }
+  for (const side of [-1, 1]) {
+    add(
+      new THREE.BoxGeometry(0.065, 0.11, 0.49),
+      navy,
+      side * 0.224,
+      2.43,
+      -0.55,
+    ).rotation.y = -side * 0.24;
+    const chin = add(
+      new THREE.CylinderGeometry(0.08, 0.08, 0.082, 12),
+      navy,
+      side * 0.575,
+      2.64,
+      -0.14,
+    );
+    chin.rotation.z = Math.PI / 2;
+  }
   const stripe = add(
     new THREE.SphereGeometry(0.558, 22, 3, 0, 2 * Math.PI, 1.46, 0.22),
     cream,
@@ -370,19 +456,41 @@ export function addKartDetails(body, team) {
       );
     add(new THREE.BoxGeometry(0.12, 0.12, 2.4), metal, side * 1.15, 0.65, 0.1);
   }
+  // Raised wheel with spokes and a column reaching the dashboard.
+  const stem = add(
+    new THREE.CylinderGeometry(0.065, 0.075, 0.7, 8),
+    metal,
+    0,
+    1.29,
+    0.89,
+  );
+  stem.rotation.x = -0.79;
+  for (let i = 0; i < 3; i++) {
+    const a = (i * 2 * Math.PI) / 3;
+    const spoke = add(
+      new THREE.BoxGeometry(0.083, 0.42, 0.06),
+      metal,
+      0.2 * Math.sin(a),
+      1.55 + 0.18 * Math.cos(a),
+      0.72 + 0.095 * Math.cos(a),
+    );
+    spoke.rotation.set(0.52, 0, -a);
+  }
   const steering = add(
     new THREE.TorusGeometry(0.42, 0.065, 6, 16),
     dark,
     0,
-    1.5,
-    0.68,
+    1.55,
+    0.72,
   );
   steering.rotation.x = 0.5;
   const tex = canvasMap(128, 128, (c) => {
     c.fillStyle = "#fff8e7";
     c.fillRect(0, 0, 128, 128);
     c.fillStyle = "#203747";
-    c.font = "900 92px sans-serif";
+    c.fillRect(0, 0, 128, 12);
+    c.fillRect(0, 116, 128, 12);
+    c.font = "italic 900 94px sans-serif";
     c.textAlign = "center";
     c.fillText(String(team.id + 1), 64, 100);
   });
@@ -394,7 +502,7 @@ export function addKartDetails(body, team) {
     1.55,
   );
   num.rotation.x = -Math.PI / 2;
-  num.userData.dynamic = true;
+
   const rear = add(
     new THREE.PlaneGeometry(0.58, 0.58),
     num.material,
@@ -403,18 +511,19 @@ export function addKartDetails(body, team) {
     -2.16,
   );
   rear.rotation.y = Math.PI;
-  rear.userData.dynamic = true;
+
+  return driver;
 }
 export function contactShadow() {
   const tex = canvasMap(64, 64, (c) => {
     const gradient = c.createRadialGradient(32, 32, 4, 32, 32, 31);
-    gradient.addColorStop(0, "rgba(0,0,0,.6)");
+    gradient.addColorStop(0, "rgba(5,8,26,.87)");
     gradient.addColorStop(1, "rgba(0,0,0,0)");
     c.fillStyle = gradient;
     c.fillRect(0, 0, 64, 64);
   });
   const o = new THREE.Mesh(
-    new THREE.PlaneGeometry(4.5, 6.3),
+    new THREE.PlaneGeometry(5.9, 7.9),
     new THREE.MeshBasicMaterial({
       map: tex,
       transparent: true,
