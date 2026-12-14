@@ -2783,6 +2783,53 @@
         "rocket league",
         "crown"
       ]
+    },
+    {
+      "id": "gift-heist",
+      "title": "Gift Heist · Holiday Speaking Showdown",
+      "levels": [
+        "A1",
+        "A2",
+        "B1"
+      ],
+      "skills": [
+        "Speaking",
+        "Grammar",
+        "Vocabulary"
+      ],
+      "theme": "show",
+      "description": "High-stakes Christmas & New Year classroom showdown for 2–6 rows or teams. Speak a complete English sentence to earn +50 pts and unlock a wrapped gift box—then choose before opening: KEEP IT for your team, or GIVE IT to a rival! Packed with jackpots, Grinch steals, White Elephant score swaps, Secret Santa bonuses, and lumps of coal.",
+      "entry": "/gift-heist/index.html",
+      "source": "faro",
+      "contentModel": "fixed",
+      "duration": 25,
+      "players": "2–6 teams or rows",
+      "offline": true,
+      "offlineReason": "All 84 speaking challenges, custom SVG holiday art, and Web Audio sound effects run locally with zero external network requests.",
+      "preview": "/gallery/covers/gift-heist.svg",
+      "offlineAssets": [
+        "/gift-heist/index.html",
+        "/gift-heist/style.css",
+        "/gift-heist/app.js",
+        "/gift-heist/engine.js",
+        "/gift-heist/bank.js",
+        "/gift-heist/art.js",
+        "/gift-heist/audio.js"
+      ],
+      "instructions": "Choose Level 1 (A1: be, have got, visual scenes with optional literal Spanish bridge), Level 2 (A2: past continuous/when, vivid synonyms) or Level 3 (B1: going to/will, travel & past participles). Set 2–6 rows or teams and 12, 18 or 24 gifts. Each turn, the active speaker calls a gift number in English and says the complete sentence aloud. Wrong answers can be passed to another row for a Steal Attempt. Correct answers earn +50 speaking points and unlock the mystery gift—before opening it, the team speaks aloud whether to KEEP it or GIVE it to another row. No forced timers; teacher controls every step with clicks or keyboard shortcuts (H Hint, Space Show Answer, Enter Correct/Next, Esc/U Back/Undo).",
+      "requirements": "One teacher screen or projector (also works on phones including iPhone 8 Plus / iOS 14.3). No student devices or internet required after download.",
+      "tags": [
+        "christmas",
+        "new year",
+        "holiday",
+        "navidad",
+        "speaking",
+        "teams",
+        "rows",
+        "keep or give",
+        "white elephant",
+        "grinch"
+      ]
     }
   ]
 }

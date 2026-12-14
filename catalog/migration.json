@@ -616,5 +616,16 @@
       "Supports up to 4 Xbox / Nintendo Switch controllers via Gamepad API with keyboard and AI Bot fallbacks.",
       "Optional real Instituto Faro photos can be dropped into fotos_faro/ and listed in fotos_faro/manifest.json."
     ]
+  },
+  "gift-heist": {
+    "source": "/gift-heist/index.html",
+    "privacy": "No student names, rosters or accounts. Anonymous Row/Team 1–6 scores, speaker rotation and undo history stay in browser localStorage.",
+    "browser": "Playwright verified on desktop (1366x768) and mobile iPhone 8 Plus viewport (414x736): setup, level switching, gift wall, all 4 challenge formats, hint/answer reveal, steal-on-miss, Keep-or-Give reveal, Back/Undo, Reset modal, reload persistence, and podium. Zero console errors or failed requests.",
+    "contentAdapter": "Fixed authored 84-item holiday speaking bank (28 per level: A1 be/have got with optional literal Spanish bridge, A2 past continuous/synonyms, B1 future/travel/participles).",
+    "offline": "All files in offlineAssets are same-origin; zero external requests.",
+    "notes": [
+      "Engineered for iOS 14.3 Safari compatibility (no flex gap, no aspect-ratio, no dvh, no Array.at/structuredClone, webkitAudioContext fallback).",
+      "Unit tests in tests/gift-heist.test.mjs verify all 84 challenges, balanced decks, Keep-or-Give outcomes, Undo stack, and storage resilience."
+    ]
   }
 }
