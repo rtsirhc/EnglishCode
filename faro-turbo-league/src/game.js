@@ -24,6 +24,15 @@ import {
   TRACK_HALF_WIDTH,
 } from "./world3d.js";
 
+const DEBUG = new URLSearchParams(location.search).has("debug");
+
+const CROWN_PILLARS = [
+  [-19, -19],
+  [19, -19],
+  [-19, 19],
+  [19, 19],
+];
+
 const PIT_SYMBOLS = [
   { key: "A", label: "A", color: "#22e58a" },
   { key: "B", label: "B", color: "#ff3b5c" },
@@ -345,6 +354,10 @@ class FaroTurboGame {
   bindUI() {
     this.elLobby = document.getElementById("lobby-overlay");
     this.elHud = document.getElementById("hud-overlay");
+    this.lastPointerMove = 0;
+    const wake = () => (this.lastPointerMove = Date.now());
+    window.addEventListener("pointermove", wake, { passive: true });
+    window.addEventListener("pointerdown", wake, { passive: true });
     this.elSplitGrid = document.getElementById("split-hud");
     this.elFinish = document.getElementById("finish-overlay");
     this.elCountdown = document.getElementById("countdown-banner");
@@ -936,6 +949,8 @@ class FaroTurboGame {
     this.resetSoccerBall();
 
     this.elFeed.classList.add("hidden");
+    this.elCountdown.classList.remove("final-tick");
+    this.lastDramaSecond = null;
     this.phase = "countdown";
     this.countdownTimer = 3.4;
     this.lastCountdownInt = 4;
@@ -1180,6 +1195,7 @@ class FaroTurboGame {
 
     this.cars.forEach((car) => {
       car.pitActive = true;
+      car.pitCamSide = undefined;
       car.grounded = true;
       car.pos.y = car.floorY;
       car.airtime = car.trick = car.yVel = car.wake = 0;
@@ -1427,6 +1443,7 @@ class FaroTurboGame {
           this.finishMatch();
           return;
         }
+        this.updateClockDrama();
       }
 
       if (this.goalFreeze > 0) {
@@ -2219,8 +2236,9 @@ class FaroTurboGame {
       u.shockRing.visible = car.shockTimer > 0;
       if (u.shockRing.visible) {
         const p = 1 - car.shockTimer / 0.75;
-        u.shockRing.scale.setScalar(1 + p * 8.5);
-        u.shockRing.material.opacity = Math.max(0, 1 - p);
+        const grow = 1 - (1 - p) * (1 - p);
+        u.shockRing.scale.set(2.2 + grow * 17, 2.2 + grow * 17, 1);
+        u.shockRing.material.opacity = 0.85 * (1 - p) * (1 - p);
       }
 
       u.crownGroup.visible =
@@ -2236,14 +2254,28 @@ class FaroTurboGame {
           : 58 + Math.abs(car.speed) * 0.13;
       cam.fov = THREE.MathUtils.lerp(cam.fov, fovTarget, Math.min(1, dt * 4));
       if (car.pitActive) {
-        // Dramatic close orbit around the hydraulic Pit Stop!
-        const orb = performance.now() * 0.0016 + car.id;
+        // Slow swing around the rear quarter of the car on its jacks. A full
+        // orbit used to put the lens inside stands, pillars and the viaduct.
+        const sway = Math.sin(performance.now() * 0.0007 + car.id * 1.7) * 1.05;
+        // Keep the first clear side; switching sides mid-service would jolt.
+        if (car.pitCamSide === undefined)
+          car.pitCamSide =
+            [0, 1.3, -1.3, 2.6, -2.6, Math.PI].find(
+              (side) =>
+                !this.cameraBlocked(
+                  car,
+                  car.pos.x + Math.sin(car.heading + Math.PI + side) * 7.6,
+                  car.pos.z + Math.cos(car.heading + Math.PI + side) * 7.6,
+                ),
+            ) ?? 0;
+        const swing = car.heading + Math.PI + car.pitCamSide + sway * 0.6;
         cam.position.set(
-          car.pos.x + Math.cos(orb) * 8.5,
-          car.pos.y + 4.2,
-          car.pos.z + Math.sin(orb) * 8.5,
+          car.pos.x + Math.sin(swing) * 7.6,
+          car.pos.y + 4.6,
+          car.pos.z + Math.cos(swing) * 7.6,
         );
-        cam.lookAt(car.pos.x, car.pos.y + 1.5, car.pos.z);
+        this.constrainCamera(car, cam.position);
+        cam.lookAt(car.pos.x, car.pos.y + 1.2, car.pos.z);
       } else {
         // Dampen steering without letting forward speed shrink the kart.
         const approach =
@@ -2273,6 +2305,7 @@ class FaroTurboGame {
           car.pos.y + height - car.viewPitch * dist,
           car.pos.z - Math.cos(car.cameraHeading) * dist,
         );
+        this.constrainCamera(car, cam.position);
         cam.lookAt(
           car.pos.x + Math.sin(car.heading) * 6,
           car.pos.y + 1.25 + car.viewPitch * 6,
@@ -2300,6 +2333,85 @@ class FaroTurboGame {
     }
   }
 
+  cameraBlocked(car, x, z) {
+    if (this.modeId !== "crown") return false;
+    return CROWN_PILLARS.some(([px, pz]) => {
+      if (Math.hypot(x - px, z - pz) < 5.4) return true;
+      const vx = x - car.pos.x,
+        vz = z - car.pos.z;
+      const along =
+        ((px - car.pos.x) * vx + (pz - car.pos.z) * vz) / (vx * vx + vz * vz);
+      return (
+        along > 0 &&
+        along < 1 &&
+        Math.hypot(car.pos.x + vx * along - px, car.pos.z + vz * along - pz) <
+          3.6
+      );
+    });
+  }
+
+  // Keep a chase or pit camera out of solid scenery. Obstacles are analytic so
+  // four cameras cost a few multiplications instead of mesh raycasts.
+  constrainCamera(car, pos) {
+    const fx = car.pos.x,
+      fz = car.pos.z;
+    if (this.modeId === "race" && this.worldMeta?.trackSamples?.length) {
+      const { sample, offset, t } = projectTrack(
+        this.worldMeta.trackSamples,
+        pos,
+      );
+      const limit = TRACK_HALF_WIDTH + 1.4;
+      if (Math.abs(offset) > limit) {
+        const pull = Math.abs(offset) - limit;
+        pos.x -= Math.sign(offset) * sample.right.x * pull;
+        pos.z -= Math.sign(offset) * sample.right.z * pull;
+        pos.y += Math.min(3, pull * 0.45);
+      }
+      pos.y = Math.max(pos.y, elevation(t) + 2.4, car.pos.y + 2.2);
+      return;
+    }
+    if (this.modeId === "crown") {
+      const r = Math.hypot(pos.x, pos.z);
+      if (r > 49) {
+        pos.x *= 49 / r;
+        pos.z *= 49 / r;
+        pos.y += Math.min(4, (r - 49) * 0.5);
+      }
+      // Pull the lens in front of a pillar that stands between it and the car.
+      for (const [px, pz] of CROWN_PILLARS) {
+        const vx = pos.x - fx,
+          vz = pos.z - fz;
+        const len2 = vx * vx + vz * vz || 1;
+        const along = ((px - fx) * vx + (pz - fz) * vz) / len2;
+        if (along <= 0 || along >= 1.25) continue;
+        const cx = fx + vx * along - px,
+          cz = fz + vz * along - pz;
+        const gap = Math.hypot(cx, cz);
+        if (gap > 3.4) continue;
+        const enter = along - Math.sqrt(3.4 * 3.4 - gap * gap) / Math.sqrt(len2);
+        const keep = Math.max(0.32, Math.min(1, enter - 0.04));
+        pos.x = fx + vx * keep;
+        pos.z = fz + vz * keep;
+        pos.y = Math.max(pos.y, 8.2);
+      }
+      // A pillar right beside the lens fills half the view: slide closer.
+      for (let k = 0; k < 6; k++) {
+        const near = CROWN_PILLARS.some(
+          ([px, pz]) => Math.hypot(pos.x - px, pos.z - pz) < 5.2,
+        );
+        if (!near) break;
+        pos.x = fx + (pos.x - fx) * 0.84;
+        pos.z = fz + (pos.z - fz) * 0.84;
+        pos.y = Math.max(pos.y, 7.6);
+      }
+      return;
+    }
+    if (this.modeId === "soccer") {
+      pos.x = THREE.MathUtils.clamp(pos.x, -47, 47);
+      pos.z = THREE.MathUtils.clamp(pos.z, -33, 33);
+    }
+  }
+
   // ---------- HUD & Rendering ----------
 
   buildSplitHud() {
@@ -2318,7 +2430,7 @@ class FaroTurboGame {
         </div>
         <div class="objective hidden" id="objective-${i}"><span></span><b>↑</b></div>
         <div class="quad-status" id="quad-status-${i}"></div>
-        <div class="quad-telemetry"><strong id="speed-${i}">00</strong><span>KM/H</span><div class="drift-meter"><i id="drift-${i}"></i></div><small id="crew-delivery-${i}">CREW ONLINE</small></div>
+        <div class="quad-telemetry"><strong id="speed-${i}">0</strong><span>KM/H</span><div class="drift-meter"><i id="drift-${i}"></i></div><small id="crew-delivery-${i}">CREW ONLINE</small></div>
         <div class="quad-pit hidden" id="quad-pit-${i}"></div>
       `;
       this.elSplitGrid.appendChild(pane);
@@ -2381,6 +2493,14 @@ class FaroTurboGame {
 
       if (this.modeId === "race") {
         statEl.textContent = `${ord[car.rank] || ""} · LAP ${car.lap}`;
+        if (statEl.dataset.rank && Number(statEl.dataset.rank) !== car.rank) {
+          statEl.classList.remove("rank-up", "rank-down");
+          void statEl.offsetWidth;
+          statEl.classList.add(
+            car.rank < Number(statEl.dataset.rank) ? "rank-up" : "rank-down",
+          );
+        }
+        statEl.dataset.rank = car.rank;
       } else if (this.modeId === "soccer") {
         statEl.textContent =
           car.team.side === "blue" ? "BLUE SIDE" : "ORANGE SIDE";
@@ -2401,7 +2521,7 @@ class FaroTurboGame {
 
       document.getElementById(`speed-${i}`).textContent = String(
         Math.round(Math.abs(car.speed) * 3),
-      ).padStart(2, "0");
+      );
       document.getElementById(`drift-${i}`).style.width =
         `${Math.min(100, (car.drifting ? car.driftCharge / 1.3 : car.wake > 0 ? car.wake / 0.9 : car.teamTurbo > 0 ? car.teamTurbo / 2.4 : (car.crewUses % 3) / 3) * 100)}%`;
       const padWarn =
@@ -2480,6 +2600,27 @@ class FaroTurboGame {
         delete pitEl.dataset.bolts;
       }
     });
+  }
+
+  // Final-seconds tension: a call at 30 s, then a big 5-4-3-2-1 over the seam.
+  updateClockDrama() {
+    const sec = Math.ceil(this.timeLeft);
+    if (sec === this.lastDramaSecond) return;
+    this.lastDramaSecond = sec;
+    if (sec === 30 && this.durationSec > 45) {
+      this.showFeed("⏱ 30 SECONDS LEFT!", "#ffc928");
+      audio.countdown();
+    }
+    if (sec <= 5 && sec > 0) {
+      this.elFeed.classList.add("hidden");
+      this.bannerTimer = 0;
+      this.elCountdown.textContent = String(sec);
+      this.elCountdown.style.color = sec <= 3 ? "#ff3b5c" : "#ffc928";
+      this.elCountdown.classList.remove("hidden", "final-tick");
+      void this.elCountdown.offsetWidth;
+      this.elCountdown.classList.add("final-tick");
+      audio.countdown();
+    }
   }
 
   showFeed(text, color = "#29b6ff") {
@@ -2679,9 +2820,13 @@ class FaroTurboGame {
           dz = rival.pos.z - focus.pos.z;
         const along = (dx * vx + dz * vz) / (vx * vx + vz * vz);
         rival.mesh.visible = !(
-          along > 0.12 &&
-          along < 1.27 &&
-          Math.hypot(dx - along * vx, dz - along * vz) < 2.4
+          (along > 0.12 &&
+            along < 1.27 &&
+            Math.hypot(dx - along * vx, dz - along * vz) < 2.4) ||
+          Math.hypot(
+            rival.pos.x - cam.position.x,
+            rival.pos.z - cam.position.z,
+          ) < 4.2
         );
       }
       this.renderer.render(this.scene, cam);
@@ -2773,8 +2918,15 @@ class FaroTurboGame {
       document.getElementById("hud-link").textContent = linked
         ? "CREW LINK ●"
         : "CREW LINK ○";
-      document.getElementById("hud-fps").textContent =
-        `${Math.round(1000 / this.frameAverage)} FPS`;
+      if (DEBUG)
+        document.getElementById("hud-fps").textContent =
+          `${Math.round(1000 / this.frameAverage)} FPS`;
+      // Students see a clean broadcast; teacher buttons return on mouse use.
+      this.elHud.classList.toggle(
+        "teacher-tools",
+        this.paused || Date.now() - this.lastPointerMove < 3500,
+      );
+      this.elHud.dataset.phase = this.phase;
     }
     const dt = Math.min(0.05, (now - this.lastTime) / 1000);
     this.lastTime = now;

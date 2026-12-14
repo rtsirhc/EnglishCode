@@ -512,7 +512,8 @@ export function addKartDetails(body, team) {
     1.19,
     1.55,
   );
-  num.rotation.x = -Math.PI / 2;
+  // Top of the digit points forward, so it reads upright from the chase camera.
+  num.rotation.set(-Math.PI / 2, 0, Math.PI);
 
   const rear = add(
     new THREE.PlaneGeometry(0.58, 0.58),

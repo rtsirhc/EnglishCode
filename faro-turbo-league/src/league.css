@@ -606,3 +606,198 @@ button:focus-visible,
   color: #ffce66;
   font-weight: 900;
 }
+
+/* ---------- Broadcast polish (Dec 13) ----------
+   Students see a clean TV broadcast. Teacher tools slide in on mouse use or pause. */
+#hud-overlay .hud-topbar {
+  left: 50%;
+  width: auto;
+  transform: translateX(-50%);
+  border-radius: 0 0 12px 12px;
+  padding: 4px 16px;
+  transition: padding 0.25s;
+}
+#hud-overlay:not(.teacher-tools) .hud-mini-btn,
+#hud-overlay:not(.teacher-tools) #hud-link {
+  display: none;
+}
+#hud-fps:empty {
+  display: none;
+}
+#hud-overlay:not(.teacher-tools) #hud-timer {
+  font-size: 1.9em;
+  padding: 0 0.45em;
+}
+
+/* Callouts live in the upper middle of each view, away from the seam. */
+#hud-overlay .quad-status {
+  position: absolute;
+  top: 21% !important;
+  bottom: auto !important;
+  left: 50% !important;
+  right: auto !important;
+  transform: translateX(-50%) !important;
+  font-size: clamp(20px, 2.3vw, 44px) !important;
+  white-space: nowrap;
+  animation: callout-pop 0.32s cubic-bezier(0.2, 1.6, 0.4, 1);
+}
+#hud-overlay .quad-status:empty {
+  display: none;
+}
+@keyframes callout-pop {
+  from {
+    transform: translateX(-50%) scale(0.55);
+    opacity: 0;
+  }
+}
+
+/* The live feed sits on the crossroads of the four views. */
+#hud-overlay #live-feed {
+  top: 50%;
+  bottom: auto;
+  transform: translate(-50%, -50%);
+  font-size: clamp(18px, 1.7vw, 32px);
+  padding: 0.4em 1.1em;
+  border-width: 3px;
+  z-index: 26;
+  animation: feed-in 0.28s ease-out;
+}
+@keyframes feed-in {
+  from {
+    transform: translate(-50%, -50%) scale(0.7);
+    opacity: 0;
+  }
+}
+
+/* Pit stop: a big splash that clears itself, so the tire panels stay readable. */
+#hud-overlay #pit-global-banner {
+  top: 50%;
+  transform: translate(-50%, -50%);
+  font: var(--type);
+  font-size: clamp(34px, 5vw, 96px);
+  padding: 0.12em 0.7em 0.18em;
+  border-radius: 10px;
+  letter-spacing: 0.01em;
+  background: linear-gradient(100deg, #ffb020, #ffd43a 45%, #ff8a1f);
+  color: #091021;
+  box-shadow:
+    0 0.12em 0 #9a4a00,
+    0 0 60px #ffb02099;
+  animation: pit-splash 2.3s ease-out forwards;
+  pointer-events: none;
+  z-index: 27;
+}
+@keyframes pit-splash {
+  0% {
+    transform: translate(-50%, -50%) scale(2.4) rotate(-4deg);
+    opacity: 0;
+  }
+  12% {
+    transform: translate(-50%, -50%) scale(0.94) rotate(-2deg);
+    opacity: 1;
+  }
+  20% {
+    transform: translate(-50%, -50%) scale(1) rotate(-2deg);
+  }
+  78% {
+    transform: translate(-50%, -50%) scale(1.03) rotate(-2deg);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(1.2) rotate(-2deg);
+    opacity: 0;
+  }
+}
+#hud-overlay[data-phase="pitstop"] #minimap,
+#hud-overlay[data-phase="countdown"] #minimap {
+  display: none;
+}
+
+/* Final seconds: big ticking numbers over the seam. */
+#countdown-banner.final-tick {
+  font-size: 30vh;
+  animation: final-tick 0.95s ease-out forwards;
+  -webkit-text-stroke: 0.035em #091021;
+}
+@keyframes final-tick {
+  0% {
+    transform: scale(1.6);
+    opacity: 0;
+  }
+  15% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  70% {
+    opacity: 1;
+  }
+  100% {
+    transform: scale(0.8);
+    opacity: 0;
+  }
+}
+
+/* Position changes flash in the driver's own colors. */
+.quad-stat.rank-up {
+  animation: rank-up 0.7s ease-out;
+}
+.quad-stat.rank-down {
+  animation: rank-down 0.7s ease-out;
+}
+@keyframes rank-up {
+  0% {
+    background: #22e58a;
+    color: #091021;
+    transform: scale(1.35);
+  }
+}
+@keyframes rank-down {
+  0% {
+    background: #ff3b5c;
+    transform: scale(0.85);
+  }
+}
+
+/* Finish card: readable from the back row, rows land one by one. */
+#finish-overlay .finish-card {
+  width: min(900px, 46vw);
+  max-width: none;
+  font-size: clamp(17px, 1.55vw, 30px);
+}
+#finish-overlay #finish-winner {
+  animation: winner-in 0.55s cubic-bezier(0.2, 1.5, 0.4, 1) both;
+}
+#finish-overlay .podium-row {
+  font: var(--type);
+  font-size: 1.15em;
+  padding: 0.45em 0.8em;
+  animation: row-in 0.42s ease-out both;
+}
+#finish-overlay .podium-row:first-child {
+  font-size: 1.45em;
+  background: linear-gradient(90deg, #ffd43a33, #ffffff0d 70%);
+}
+#finish-overlay .podium-row:nth-child(1) {
+  animation-delay: 1.05s;
+}
+#finish-overlay .podium-row:nth-child(2) {
+  animation-delay: 0.8s;
+}
+#finish-overlay .podium-row:nth-child(3) {
+  animation-delay: 0.55s;
+}
+#finish-overlay .podium-row:nth-child(4) {
+  animation-delay: 0.3s;
+}
+@keyframes row-in {
+  from {
+    transform: translateX(-40px);
+    opacity: 0;
+  }
+}
+@keyframes winner-in {
+  from {
+    transform: scale(2.2);
+    opacity: 0;
+  }
+}

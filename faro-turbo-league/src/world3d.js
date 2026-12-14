@@ -994,14 +994,18 @@ export function createCarMesh(teamIndex) {
 
   // Power VFX: Shockwave Expanding Ring
   const shockRing = new THREE.Mesh(
-    new THREE.TorusGeometry(2.2, 0.35, 8, 28),
+    // Thin band: scaling keeps it a crisp ring instead of a giant donut.
+    new THREE.RingGeometry(0.9, 1, 48),
     new THREE.MeshBasicMaterial({
-      color: 0xff6b35,
+      color: 0xff8a3d,
       transparent: true,
       opacity: 0.9,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
     }),
   );
-  shockRing.rotation.x = Math.PI / 2;
+  shockRing.rotation.x = -Math.PI / 2;
   shockRing.position.y = 0.7;
   shockRing.visible = false;
   root.add(shockRing);

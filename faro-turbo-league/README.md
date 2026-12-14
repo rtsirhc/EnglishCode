@@ -55,6 +55,7 @@ if the console is reloaded.
 - Teacher: P starts service / releases every car; Escape pauses/resumes; C toggles
   shared stadium camera in soccer/crown. The console also has Pause and Pit Stop. During service the pit button changes to Release all on both screens.
 - The engineer console's P key belongs to GOLD; it does not trigger pit service.
+- During play the arena shows only the mode and clock. Move the mouse (or pause) to show the teacher buttons; they hide again after 3.5 seconds.
 
 A team of five can use one pilot, two English solvers, an equipment strategist
 and a pit technician; exchange roles between rounds or during a teacher pause.
