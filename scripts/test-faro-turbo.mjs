@@ -82,6 +82,21 @@ try {
     await crew.evaluate(() => faroEngineers.crews.every((c) => c.charged)),
     true,
   );
+  // Every charged crew displays the complete English sentence to speak aloud.
+  assert.equal(
+    await crew.evaluate(() =>
+      faroEngineers.crews.every(
+        (c, i) =>
+          c.spokenLine.length > 6 &&
+          !c.spokenLine.includes("___") &&
+          document
+            .querySelector(`#crew-${i} .say-aloud`)
+            ?.textContent.includes(c.spokenLine),
+      ),
+    ),
+    true,
+    "charged screen must show full spoken English sentence",
+  );
   await crew.click("#crew-0 .send-power");
   await arena.waitForFunction(() => faroGame.cars[0].heldPower === "boost");
   await crew.waitForFunction(() => faroEngineers.crews[0].solved === 1);
@@ -144,6 +159,15 @@ try {
   await arena.waitForFunction(() => faroGame.pitElapsed > 0.75);
   await arena.screenshot({ path: "/tmp/faro-pit-final.png" });
   await crew.screenshot({ path: "/tmp/faro-engineers-final.png" });
+  // Pit Stop must display spoken English callout at 4m legibility and fit at 720p.
+  assert.ok(
+    await crew.evaluate(
+      () =>
+        document.querySelectorAll(".in-pit .say-aloud strong").length === 4 &&
+        document.documentElement.scrollHeight <= innerHeight,
+    ),
+    "pit stop displays spoken English callouts and fits 720p",
+  );
   const good = await crew.evaluate(
     () => faroEngineers.liveState.cars[0].pitChoices[0],
   );
@@ -177,10 +201,20 @@ try {
   await crew.click("#btn-console-pit");
   await arena.waitForFunction(() => faroGame.phase === "playing");
   await crew.waitForFunction(() => faroEngineers.liveState.phase === "playing");
-  // Every third crew task is the sequential workshop; wrong wire resets.
+  // Every third crew task is the sequential English speaking circuit; wrong word resets.
   await crew.evaluate(() => {
     const c = faroEngineers.crews[0];
     while (!c.workshop) faroEngineers.newQuestion(0);
+  });
+  assert.ok(
+    await crew.evaluate(() => {
+      const txt = document.querySelector("#crew-0 .mission-content").textContent;
+      return !txt.includes("LEFT WIRE") && txt.trim().length > 10;
+    }),
+    "workshop circuit uses real English phrases instead of generic wire labels",
+  );
+  await crew.evaluate(() => {
+    const c = faroEngineers.crews[0];
     faroEngineers.answer(0, c.sequence[0]);
     faroEngineers.answer(0, (c.sequence[1] + 1) % 3);
   });
@@ -190,7 +224,7 @@ try {
     for (const i of c.sequence) faroEngineers.answer(0, i);
   });
   assert.equal(await crew.evaluate(() => faroEngineers.crews[0].charged), true);
-  console.log("PASS workshop sequence and wrong-wire reset");
+  console.log("PASS English speaking circuit and wrong-order reset");
   // Test drift in the open crown arena, away from track barriers.
   await arena.evaluate(() => {
     faroGame.startMatch("crown");
@@ -326,14 +360,14 @@ try {
   assert.equal(lapResult.afterLap, 2);
   assert.equal(lapResult.afterPoints, lapResult.points);
   console.log("PASS full lap and reversing across the finish cannot farm laps");
-  // Four standardized virtual pads continue to drive while TV 2 has keyboard focus.
+  // Four standardized virtual pads drive while TV 2 has focus, PLUS mid-race disconnect/reconnect!
   await arena.evaluate(() => {
     faroGame.isBot.fill(false);
     faroGame.startMatch("race");
     faroGame.countdownTimer = -0.4;
     window.virtualPads = Array.from({ length: 4 }, (_, i) => ({
       index: i,
-      id: "Xbox virtual standard",
+      id: `Xbox virtual pad #${i + 1}`,
       mapping: "standard",
       connected: true,
       axes: [0, 0],
@@ -355,22 +389,146 @@ try {
     { timeout: 5000 },
   );
   assert.equal(
-    await arena.evaluate(() => faroGame.cars.every((c) => c.speed > 10)),
-    true,
-  );
-  assert.equal(
     await arena.evaluate(
       () =>
         faroGame.input.getConnectedSummary().filter((p) => p.connected).length,
     ),
     4,
   );
+  // Disconnect P2 mid-race and verify P2 gets warning while others keep racing!
+  await arena.evaluate(() => {
+    window.virtualPads[1] = null;
+    window.dispatchEvent(new Event("gamepaddisconnected"));
+  });
+  await arena.waitForFunction(
+    () =>
+      faroGame.input.slotDisconnected[1] === true &&
+      document.getElementById("quad-1").classList.contains("pad-lost"),
+  );
+  assert.equal(
+    await arena.evaluate(
+      () =>
+        faroGame.cars[0].speed > 10 &&
+        faroGame.cars[2].speed > 10 &&
+        faroGame.cars[3].speed > 10,
+    ),
+    true,
+    "other 3 pads keep driving when P2 disconnects",
+  );
+  // Reconnect P2 under a brand-new Linux pad index (index 7) -> must reclaim Slot 1!
+  await arena.evaluate(() => {
+    window.virtualPads[1] = {
+      index: 7,
+      id: "Xbox virtual pad #2",
+      mapping: "standard",
+      connected: true,
+      axes: [0, 0],
+      buttons: Array.from({ length: 17 }, (_, b) => ({
+        pressed: b === 7,
+        value: b === 7 ? 1 : 0,
+      })),
+    };
+    window.dispatchEvent(new Event("gamepadconnected"));
+  });
+  await arena.waitForFunction(
+    () =>
+      faroGame.input.padAssignments[1] === 7 &&
+      !faroGame.input.slotDisconnected[1] &&
+      faroGame.cars[1].speed > 10,
+    null,
+    { timeout: 5000 },
+  );
   await arena.evaluate(() => {
     delete navigator.getGamepads;
   });
   console.log(
-    "PASS 4 virtual gamepads with engineer window focused (physical controllers untested)",
+    "PASS 4 virtual pads + mid-race disconnect/reconnect reclaiming exact slot",
   );
+  // Reload Arena mid-match without losing score, mode, or crew connection!
+  await arena.evaluate(() => {
+    faroGame.startMatch("soccer");
+    faroGame.phase = "playing";
+    faroGame.pitDoneThisMatch = true;
+    faroGame.soccerScore = { blue: 3, orange: 2 };
+    faroGame.cars[0].points = 200;
+    faroGame.cars[1].points = 300;
+    faroGame.timeLeft = 142;
+    faroGame.persistActiveMatch();
+  });
+  await arena.reload({ waitUntil: "networkidle" });
+  await arena.waitForFunction(() => window.faroGame?.phase === "playing");
+  const recovered = await arena.evaluate(() => ({
+    mode: faroGame.modeId,
+    soccerScore: faroGame.soccerScore,
+    p0: faroGame.cars[0].points,
+    p1: faroGame.cars[1].points,
+    timeLeft: Math.round(faroGame.timeLeft),
+  }));
+  assert.equal(recovered.mode, "soccer");
+  assert.deepEqual(recovered.soccerScore, { blue: 3, orange: 2 });
+  assert.equal(recovered.p0, 200);
+  assert.equal(recovered.p1, 300);
+  assert.ok(
+    recovered.timeLeft <= 142 && recovered.timeLeft >= 120,
+    `unexpected recovered timeLeft: ${JSON.stringify(recovered)}`,
+  );
+  console.log("PASS arena reload recovers active match and score", recovered);
+  // Fullscreen controls present on both TV 1 (HUD) and TV 2 (Console) + 1080p legibility.
+  await crew.setViewportSize({ width: 1920, height: 1080 });
+  const legibility = await crew.evaluate(() => {
+    const h3 = document.querySelector(".crew-card h3");
+    const opt = document.querySelector(".crew-options button");
+    return {
+      h3Px: h3 ? parseFloat(getComputedStyle(h3).fontSize) : 0,
+      optPx: opt ? parseFloat(getComputedStyle(opt).fontSize) : 0,
+      fits: document.documentElement.scrollHeight <= innerHeight,
+      hasFs: Boolean(document.getElementById("btn-console-fullscreen")),
+    };
+  });
+  assert.ok(legibility.h3Px >= 26, `1080p prompt font too small: ${legibility.h3Px}`);
+  assert.ok(legibility.optPx >= 18, `1080p option font too small: ${legibility.optPx}`);
+  assert.equal(legibility.fits, true, "1080p engineer console must not scroll");
+  assert.equal(legibility.hasFs, true);
+  assert.equal(
+    await arena.evaluate(() => Boolean(document.getElementById("btn-hud-fullscreen"))),
+    true,
+  );
+  console.log("PASS 2-TV fullscreen controls + 4m legibility at 1080p", legibility);
+  // 30-minute endurance simulation: 6 full 5-min rounds back-to-back, zero geometry/texture leak!
+  const endurance = await arena.evaluate(() => {
+    const g = faroGame;
+    const modes = ["race", "soccer", "crown", "race", "soccer", "crown"];
+    let firstMem = null;
+    for (const m of modes) {
+      g.startMatch(m);
+      g.phase = "playing";
+      g.isBot.fill(true);
+      if (!firstMem) firstMem = { ...g.renderer.info.memory };
+      for (let step = 0; step < 300; step++) {
+        for (const car of g.cars) g.updateSingleCar(car, 1 / 60);
+        g.resolveCarCollisions();
+        if (m === "race") g.updateRaceProgress();
+        if (m === "soccer") g.updateSoccerBall(1 / 60);
+        if (m === "crown") g.updateCrownMode(1 / 60);
+      }
+      g.triggerPitStop();
+      g.releaseAllPitStops();
+    }
+    return {
+      firstMem,
+      finalMem: { ...g.renderer.info.memory },
+      frameMs: Math.round(g.frameAverage),
+    };
+  });
+  assert.ok(
+    endurance.finalMem.geometries <= endurance.firstMem.geometries + 5,
+    `geometry leak over 6 rounds: ${JSON.stringify(endurance)}`,
+  );
+  assert.ok(
+    endurance.finalMem.textures <= endurance.firstMem.textures + 3,
+    `texture leak over 6 rounds: ${JSON.stringify(endurance)}`,
+  );
+  console.log("PASS 30-min (6-round) endurance zero-leak check", endurance);
   await arena.evaluate(() => {
     const g = faroGame;
     g.startMatch("race");

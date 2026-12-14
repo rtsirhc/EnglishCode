@@ -9,6 +9,9 @@ import {
   createSyncBus,
   loadDayLeaderboard,
   saveDayLeaderboardEntry,
+  saveActiveMatch,
+  loadActiveMatch,
+  clearActiveMatch,
 } from "./sync.js";
 import { audio } from "./audio.js";
 import { InputManager } from "./gamepad.js";
@@ -36,7 +39,9 @@ const GROUPS_BY_GRADE = {
 class FaroTurboGame {
   constructor() {
     this.canvas = document.getElementById("game-canvas");
-    this.input = new InputManager();
+    this.input = new InputManager((evt) => this.handlePadEvent(evt));
+    this._camTarget = new THREE.Vector3();
+    this.lastPersistSaved = 0;
 
     // Renderer tuned for silky FPS on Intel Haswell integrated GPU
     this.renderer = new THREE.WebGLRenderer({
@@ -60,6 +65,7 @@ class FaroTurboGame {
     this.renderer.setSize(window.innerWidth, window.innerHeight, false);
 
     this.scene = createBaseScene();
+    this.initEnvironmentMap();
     this.effects = new RaceEffects(this.scene);
     this.worldMeta = null;
 
@@ -112,15 +118,226 @@ class FaroTurboGame {
     this.lastSyncSent = 0;
 
     this.bindUI();
-    this.setupPreviewWorld();
-    this.renderLobbyUI();
+    if (!this.tryRestoreActiveMatch()) {
+      this.setupPreviewWorld();
+      this.renderLobbyUI();
+    }
     this.broadcastSnapshot();
 
     window.addEventListener("resize", () => this.onResize());
+    document.addEventListener("fullscreenchange", () => {
+      this.updateFullscreenLabels();
+      this.onResize();
+    });
+    window.addEventListener("pagehide", () => this.persistActiveMatch());
     this.onResize();
 
     this.lastTime = performance.now();
     requestAnimationFrame((t) => this.loop(t));
+  }
+
+  // Lightweight procedural golden-hour sky reflection map for glossy karts, visors & chrome.
+  initEnvironmentMap() {
+    try {
+      const pmrem = new THREE.PMREMGenerator(this.renderer);
+      const envScene = new THREE.Scene();
+      const skyGeo = new THREE.SphereGeometry(20, 16, 12);
+      const colors = [];
+      const pos = skyGeo.attributes.position;
+      const top = new THREE.Color(0x52a8ff);
+      const mid = new THREE.Color(0xffd29d);
+      const bot = new THREE.Color(0x3a4856);
+      const c = new THREE.Color();
+      for (let i = 0; i < pos.count; i++) {
+        const y = pos.getY(i) / 20;
+        if (y >= 0) c.copy(mid).lerp(top, Math.pow(y, 0.7));
+        else c.copy(mid).lerp(bot, Math.min(1, -y * 1.4));
+        colors.push(c.r, c.g, c.b);
+      }
+      skyGeo.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+      const skyMat = new THREE.MeshBasicMaterial({
+        vertexColors: true,
+        side: THREE.BackSide,
+      });
+      envScene.add(new THREE.Mesh(skyGeo, skyMat));
+      const sunSpot = new THREE.Mesh(
+        new THREE.SphereGeometry(2.6, 10, 8),
+        new THREE.MeshBasicMaterial({ color: 0xfff3cc }),
+      );
+      sunSpot.position.set(-14, 8, 9);
+      envScene.add(sunSpot);
+      const rt = pmrem.fromScene(envScene, 0.04);
+      this.envMap = rt.texture;
+      this.scene.environment = this.fastMode ? null : this.envMap;
+      skyGeo.dispose();
+      skyMat.dispose();
+      sunSpot.geometry.dispose();
+      sunSpot.material.dispose();
+      pmrem.dispose();
+    } catch {
+      // Safe fallback if PMREM is unavailable
+    }
+  }
+
+  handlePadEvent(evt) {
+    if (!evt) return;
+    const team = TEAMS[evt.slot];
+    if (this.phase === "lobby") {
+      this.renderLobbyUI();
+      return;
+    }
+    if (evt.type === "disconnected" && !this.isBot[evt.slot]) {
+      this.showFeed(
+        `⚠️ P${evt.slot + 1} ${team.name} PAD DISCONNECTED · RECONNECT OR USE KEYS`,
+        "#ffce66",
+      );
+      this.broadcastSnapshot();
+    } else if (evt.type === "reconnected") {
+      this.input.rumble(evt.slot, 0.35, 0.5, 140);
+      this.showFeed(
+        `🎮 P${evt.slot + 1} ${team.name} ${evt.name.toUpperCase()} RECONNECTED!`,
+        "#22e58a",
+      );
+      this.broadcastSnapshot();
+    }
+  }
+
+  toggleFullscreen() {
+    if (document.fullscreenElement) {
+      document.exitFullscreen?.().catch(() => {});
+    } else {
+      document.documentElement.requestFullscreen?.().catch(() => {});
+    }
+  }
+
+  updateFullscreenLabels() {
+    const full = Boolean(document.fullscreenElement);
+    const lobbyBtn = document.getElementById("btn-fullscreen");
+    const hudBtn = document.getElementById("btn-hud-fullscreen");
+    if (lobbyBtn) lobbyBtn.textContent = full ? "✕ Exit full" : "⛶ Full screen";
+    if (hudBtn) hudBtn.textContent = full ? "✕ Exit" : "⛶ Full";
+  }
+
+  persistActiveMatch() {
+    if (!["playing", "pitstop", "finished"].includes(this.phase)) return;
+    saveActiveMatch(this.sync.room, {
+      phase: this.phase,
+      paused: this.paused,
+      roundId: this.roundId,
+      grade: this.grade,
+      groupName: this.groupName,
+      modeId: this.modeId,
+      durationSec: this.durationSec,
+      timeLeft: this.timeLeft,
+      elapsed: this.elapsed,
+      pitDoneThisMatch: this.pitDoneThisMatch,
+      pitElapsed: this.pitElapsed,
+      splitScreen: this.splitScreen,
+      isBot: [...this.isBot],
+      soccerScore: { ...this.soccerScore },
+      crownState: {
+        holder: this.crownState.holder,
+        pos: this.crownState.pos.toArray(),
+      },
+      ball: {
+        pos: this.ball.pos.toArray(),
+        vel: this.ball.vel.toArray(),
+      },
+      cars: this.cars.map((c) => ({
+        pos: c.pos.toArray(),
+        heading: c.heading,
+        lap: c.lap,
+        completedLaps: c.completedLaps || 0,
+        trackT: c.trackT || 0,
+        totalProgress: c.totalProgress || 0,
+        points: c.points || 0,
+        rank: c.rank || c.id + 1,
+        heldPower: c.heldPower,
+        fromCrew: !!c.fromCrew,
+        heldTarget: c.heldTarget,
+        crewDeliveries: c.crewDeliveries || 0,
+        crewUses: c.crewUses || 0,
+        pitActive: !!c.pitActive,
+        pitBolts: c.pitBolts || 0,
+        pitChoices: Array.isArray(c.pitChoices) ? [...c.pitChoices] : [],
+      })),
+    });
+  }
+
+  tryRestoreActiveMatch() {
+    const saved = loadActiveMatch(this.sync.room);
+    if (!saved || !["playing", "pitstop"].includes(saved.phase)) return false;
+    this.grade = Number(saved.grade) || 1;
+    this.groupName = saved.groupName || GROUPS_BY_GRADE[this.grade][0];
+    this.durationSec = Number.isFinite(saved.durationSec) ? saved.durationSec : 300;
+    this.modeId = MODES.some((m) => m.id === saved.modeId) ? saved.modeId : "race";
+    if (Array.isArray(saved.isBot) && saved.isBot.length === 4) {
+      this.isBot = saved.isBot.map(Boolean);
+    }
+
+    this.startMatch(this.modeId, { preserveSaved: true });
+    this.roundId = saved.roundId || this.roundId;
+    this.phase = saved.phase;
+    this.paused = Boolean(saved.paused);
+    this.timeLeft = Number.isFinite(saved.timeLeft) ? saved.timeLeft : this.durationSec;
+    this.elapsed = Number(saved.elapsed) || 0;
+    this.pitDoneThisMatch = Boolean(saved.pitDoneThisMatch);
+    this.pitElapsed = Number(saved.pitElapsed) || 0;
+    this.splitScreen = this.modeId === "race" ? true : saved.splitScreen !== false;
+    if (saved.soccerScore) {
+      this.soccerScore = {
+        blue: Number(saved.soccerScore.blue) || 0,
+        orange: Number(saved.soccerScore.orange) || 0,
+      };
+    }
+    if (saved.crownState) {
+      this.crownState.holder = Number.isInteger(saved.crownState.holder)
+        ? saved.crownState.holder
+        : -1;
+      if (Array.isArray(saved.crownState.pos)) {
+        this.crownState.pos.fromArray(saved.crownState.pos);
+      }
+    }
+    if (saved.ball && Array.isArray(saved.ball.pos)) {
+      this.ball.pos.fromArray(saved.ball.pos);
+      if (Array.isArray(saved.ball.vel)) this.ball.vel.fromArray(saved.ball.vel);
+    }
+    if (Array.isArray(saved.cars) && saved.cars.length === 4) {
+      saved.cars.forEach((sc, i) => {
+        const car = this.cars[i];
+        if (!car) return;
+        if (Array.isArray(sc.pos)) car.pos.fromArray(sc.pos);
+        if (Number.isFinite(sc.heading)) car.heading = sc.heading;
+        car.lap = Number(sc.lap) || 1;
+        car.completedLaps = Number(sc.completedLaps) || 0;
+        car.trackT = Number(sc.trackT) || 0;
+        car.totalProgress = Number(sc.totalProgress) || 0;
+        car.points = Number(sc.points) || 0;
+        car.rank = Number(sc.rank) || i + 1;
+        car.heldPower = sc.heldPower || null;
+        car.fromCrew = Boolean(sc.fromCrew);
+        car.heldTarget = Number.isInteger(sc.heldTarget) ? sc.heldTarget : null;
+        car.crewDeliveries = Number(sc.crewDeliveries) || 0;
+        car.crewUses = Number(sc.crewUses) || 0;
+        car.pitActive = Boolean(sc.pitActive);
+        car.pitBolts = Number(sc.pitBolts) || 0;
+        car.pitChoices = Array.isArray(sc.pitChoices) && sc.pitChoices.length === 4
+          ? sc.pitChoices
+          : [0, 1, 2, 0];
+        car.pitSequence = car.pitChoices.map((idx) => PIT_SYMBOLS[idx % 3]);
+      });
+    }
+    this.elCountdown.classList.add("hidden");
+    this.elHud.classList.toggle("paused", this.paused);
+    this.elPitBanner.classList.toggle("hidden", this.phase !== "pitstop");
+    this.elSplitGrid.classList.toggle("stadium-mode", !this.splitScreen);
+    document.getElementById("btn-hud-pause").textContent = this.paused
+      ? "▶ Resume"
+      : "⏸ Pause";
+    this.updateCarMeshes(1);
+    this.updateHud();
+    this.showFeed("♻️ MATCH & SCORE RESTORED AFTER RELOAD", "#22e58a");
+    return true;
   }
 
   // ---------- UI Binding ----------
@@ -219,6 +436,7 @@ class FaroTurboGame {
     document.getElementById("btn-hud-perf").addEventListener("click", (e) => {
       this.autoQuality = false;
       this.fastMode = !this.fastMode;
+      this.scene.environment = this.fastMode ? null : this.envMap || null;
       this.renderer.shadowMap.enabled = !this.fastMode;
       this.renderer.setPixelRatio(
         this.fastMode ? 0.8 : Math.min(window.devicePixelRatio || 1, 1.25),
@@ -240,7 +458,10 @@ class FaroTurboGame {
       });
 
     document.getElementById("btn-fullscreen").onclick = () =>
-      document.documentElement.requestFullscreen?.().catch(() => {});
+      this.toggleFullscreen();
+    document.getElementById("btn-hud-fullscreen").onclick = () =>
+      this.toggleFullscreen();
+    this.updateFullscreenLabels();
     document.getElementById("btn-demo").onclick = () => {
       this.beforeDemo = [...this.isBot];
       this.isBot = [true, true, true, true];
@@ -267,6 +488,8 @@ class FaroTurboGame {
         this.controlPit();
       } else if (e.code === "KeyC" && this.phase !== "lobby") {
         this.toggleCameraMode();
+      } else if (e.code === "KeyF") {
+        this.toggleFullscreen();
       } else if (
         e.code === "Escape" &&
         ["playing", "pitstop"].includes(this.phase)
@@ -684,7 +907,8 @@ class FaroTurboGame {
     this.startMatch(MODES[idx].id);
   }
 
-  startMatch(modeId) {
+  startMatch(modeId, options = {}) {
+    if (!options.preserveSaved) clearActiveMatch(this.sync.room);
     audio.unlock();
     this.stadiumCam.clearViewOffset();
     this.modeId = modeId;
@@ -731,6 +955,7 @@ class FaroTurboGame {
   }
 
   returnToLobby() {
+    clearActiveMatch(this.sync.room);
     if (this.beforeDemo) {
       this.isBot = this.beforeDemo;
       this.beforeDemo = null;
@@ -756,6 +981,7 @@ class FaroTurboGame {
       ? "▶ Resume"
       : "⏸ Pause";
     this.showFeed(this.paused ? "⏸ MATCH PAUSED" : "▶ RESUMED!", "#ffc928");
+    this.persistActiveMatch();
     this.broadcastSnapshot();
   }
 
@@ -2059,20 +2285,16 @@ class FaroTurboGame {
     // Shared stadium camera (for Soccer / Crown when toggled)
     if (!this.splitScreen) {
       if (this.modeId === "soccer") {
-        this.stadiumCam.position.lerp(
-          new THREE.Vector3(this.ball.pos.x * 0.25, 58, 56),
-          Math.min(1, dt * 4),
-        );
+        this._camTarget.set(this.ball.pos.x * 0.25, 58, 56);
+        this.stadiumCam.position.lerp(this._camTarget, Math.min(1, dt * 4));
         this.stadiumCam.lookAt(
           this.ball.pos.x * 0.35,
           2,
           this.ball.pos.z * 0.25,
         );
       } else {
-        this.stadiumCam.position.lerp(
-          new THREE.Vector3(0, 68, 66),
-          Math.min(1, dt * 4),
-        );
+        this._camTarget.set(0, 68, 66);
+        this.stadiumCam.position.lerp(this._camTarget, Math.min(1, dt * 4));
         this.stadiumCam.lookAt(0, 2, 0);
       }
     }
@@ -2182,11 +2404,20 @@ class FaroTurboGame {
       ).padStart(2, "0");
       document.getElementById(`drift-${i}`).style.width =
         `${Math.min(100, (car.drifting ? car.driftCharge / 1.3 : car.wake > 0 ? car.wake / 0.9 : car.teamTurbo > 0 ? car.teamTurbo / 2.4 : (car.crewUses % 3) / 3) * 100)}%`;
-      document.getElementById(`crew-delivery-${i}`).textContent = car.drifting
-        ? "DRIFT → RELEASE FOR TURBO"
-        : car.wake > 0
-          ? `SLIPSTREAM ${Math.floor((car.wake / 0.9) * 100)}%`
-          : `TEAM TURBO   ${car.crewUses % 3} / 3`;
+      const padWarn =
+        !this.isBot[i] &&
+        this.input.slotDisconnected[i] &&
+        this.input.padAssignments[i] === null;
+      document.getElementById(`crew-delivery-${i}`).textContent = padWarn
+        ? "⚠️ PAD LOST · RECONNECT / KEYS"
+        : car.drifting
+          ? "DRIFT → RELEASE FOR TURBO"
+          : car.wake > 0
+            ? `SLIPSTREAM ${Math.floor((car.wake / 0.9) * 100)}%`
+            : `TEAM TURBO   ${car.crewUses % 3} / 3`;
+      document
+        .getElementById(`quad-${i}`)
+        .classList.toggle("pad-lost", padWarn);
       document
         .getElementById(`quad-${i}`)
         .classList.toggle("turbo-view", car.boostTimer > 0);
@@ -2354,6 +2585,7 @@ class FaroTurboGame {
       });
     document.getElementById("finish-standings").innerHTML = rowsHtml;
     this.elFinish.classList.remove("hidden");
+    clearActiveMatch(this.sync.room);
     this.broadcastSnapshot();
   }
 
@@ -2518,14 +2750,22 @@ class FaroTurboGame {
       this.frameAverage > 29
     ) {
       this.fastMode = true;
+      this.scene.environment = null;
       this.renderer.shadowMap.enabled = false;
-      this.renderer.setPixelRatio(0.85);
+      this.renderer.setPixelRatio(0.75);
       document.getElementById("btn-hud-perf").textContent = "⚡ Auto Fast";
     }
     if (now - this.lastSyncSent > 300) {
       this.lastSyncSent = now;
       this.broadcastSnapshot();
       this.drawMinimap();
+      if (
+        ["playing", "pitstop"].includes(this.phase) &&
+        now - this.lastPersistSaved > 1000
+      ) {
+        this.lastPersistSaved = now;
+        this.persistActiveMatch();
+      }
       const linked = Date.now() - this.lastConsoleSeen < 3500;
       document.getElementById("screen-status").textContent = linked
         ? "TV 02 · MISSION CONTROL CONNECTED"

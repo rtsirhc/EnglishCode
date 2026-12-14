@@ -2,7 +2,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   GRADE_BANKS,
+  WORKSHOP_SENTENCES,
+  PIT_CALLOUTS,
+  completeSentence,
   pickQuestion,
+  pickWorkshop,
+  getPitCallout,
 } from "../faro-turbo-league/src/questions.js";
 import { TEAMS, POWERS, MODES } from "../faro-turbo-league/src/sync.js";
 
@@ -166,5 +171,20 @@ test("crew questions prefer distinct prompts and complete each grade bank", () =
     const all = GRADE_BANKS[grade].questions.map((_, i) => i);
     const last = new Set(all.slice(1));
     assert.equal(pickQuestion(grade, last, new Set([0])).index, 0);
+  }
+});
+
+test("spoken English workshop circuits and pit callouts cover Grades 1-3 cleanly", () => {
+  for (const grade of [1, 2, 3]) {
+    assert.ok(WORKSHOP_SENTENCES[grade].length >= 4);
+    for (const w of WORKSHOP_SENTENCES[grade]) {
+      assert.equal(w.chunks.length, 4);
+      assert.ok(w.literal && w.literal.length > 5);
+    }
+    assert.equal(PIT_CALLOUTS[grade].length, 4);
+    assert.ok(getPitCallout(grade, 3).line.length > 8);
+    assert.equal(pickWorkshop(grade, 2).chunks.length, 4);
+    const full = completeSentence(GRADE_BANKS[grade].questions[0]);
+    assert.ok(!full.includes("___") && full.length > 8);
   }
 });

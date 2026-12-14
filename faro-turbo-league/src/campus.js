@@ -436,6 +436,28 @@ export function buildSky(scene) {
     sky.updateMatrixWorld(true);
   };
   scene.add(sky);
+  // Warm golden-hour solar halo matching the directional key light (-118, 70, 74).
+  const sunTex = canvasMap(256, 256, (c, w, h) => {
+    const g = c.createRadialGradient(w / 2, h / 2, 6, w / 2, h / 2, w / 2);
+    g.addColorStop(0, "rgba(255, 252, 232, 0.95)");
+    g.addColorStop(0.24, "rgba(255, 224, 148, 0.55)");
+    g.addColorStop(0.6, "rgba(255, 178, 102, 0.16)");
+    g.addColorStop(1, "rgba(255, 178, 102, 0)");
+    c.fillStyle = g;
+    c.fillRect(0, 0, w, h);
+  });
+  const sunHalo = new THREE.Sprite(
+    new THREE.SpriteMaterial({
+      map: sunTex,
+      transparent: true,
+      depthWrite: false,
+      fog: false,
+      blending: THREE.AdditiveBlending,
+    }),
+  );
+  sunHalo.scale.set(52, 52, 1);
+  sunHalo.position.set(-220, 128, 140);
+  scene.add(sunHalo);
   // Segmented balloons with sewn gores, contrasting belts, ropes and baskets.
   const balloons = new THREE.Group();
   const fabric = new THREE.MeshLambertMaterial({

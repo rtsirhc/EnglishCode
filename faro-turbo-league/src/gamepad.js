@@ -1,8 +1,9 @@
 // Unified input manager: Xbox + Nintendo Switch Pro + Joy-Con + Keyboard fallback.
-// Supports up to 4 players simultaneously with edge-triggered buttons & dual-rumble vibration.
+// Supports up to 4 players simultaneously with hot-plug disconnect/reconnect slot recovery,
+// edge-triggered buttons & dual-rumble vibration.
 
 const KEY_MAPS = [
-  // Player 1: WASD + E (power) + Space/Q (brake/action)
+  // Player 1: WASD + E (power) + Q (drift/actionB) + R (actionX)
   {
     up: "KeyW",
     down: "KeyS",
@@ -49,12 +50,15 @@ const KEY_MAPS = [
 ];
 
 export class InputManager {
-  constructor() {
+  constructor(onPadEvent = null) {
+    this.onPadEvent = onPadEvent;
     this.keys = new Set();
     this.pressedKeyEdges = new Set();
     this.prevButtons = [new Map(), new Map(), new Map(), new Map()];
     this.padAssignments = [null, null, null, null]; // gamepad.index per player slot
     this.padNames = ["", "", "", ""];
+    this.slotSignatures = [null, null, null, null]; // last known pad.id per slot for reconnect
+    this.slotDisconnected = [false, false, false, false];
 
     window.addEventListener("keydown", (e) => {
       if (
@@ -74,33 +78,72 @@ export class InputManager {
       this.keys.clear();
       this.pressedKeyEdges.clear();
     });
+    window.addEventListener("gamepadconnected", () => {
+      this._refreshAssignments();
+    });
+    window.addEventListener("gamepaddisconnected", () => {
+      this._refreshAssignments();
+    });
+  }
+
+  _readActivePads() {
+    if (!navigator.getGamepads) return [];
+    const raw = navigator.getGamepads();
+    const pads = [];
+    for (let i = 0; i < raw.length; i++) {
+      const p = raw[i];
+      if (p && p.connected !== false) pads.push(p);
+    }
+    return pads;
   }
 
   _refreshAssignments() {
-    const pads = navigator.getGamepads
-      ? Array.from(navigator.getGamepads()).filter(Boolean)
-      : [];
-    const activeIndices = new Set(pads.map((p) => p.index));
+    const pads = this._readActivePads();
+    const activeByIndex = new Map(pads.map((p) => [p.index, p]));
 
-    // Remove disconnected pads
+    // 1. Detect disconnected pads (preserve slot signature so reconnecting reclaims same slot)
     for (let s = 0; s < 4; s++) {
-      if (
-        this.padAssignments[s] !== null &&
-        !activeIndices.has(this.padAssignments[s])
-      ) {
+      const assignedIdx = this.padAssignments[s];
+      if (assignedIdx !== null && !activeByIndex.has(assignedIdx)) {
+        const oldName = this.padNames[s] || "Gamepad";
         this.padAssignments[s] = null;
         this.padNames[s] = "";
+        this.slotDisconnected[s] = true;
+        this.prevButtons[s].clear();
+        this.onPadEvent?.({ type: "disconnected", slot: s, name: oldName });
       }
     }
 
-    // Auto-assign any newly connected pad to the first free slot
+    // 2. Assign newly connected pads — prefer reclaiming a previously disconnected matching slot
     for (const pad of pads) {
-      if (!this.padAssignments.includes(pad.index)) {
-        const freeSlot = this.padAssignments.indexOf(null);
-        if (freeSlot !== -1) {
-          this.padAssignments[freeSlot] = pad.index;
-          this.padNames[freeSlot] = this._shortPadName(pad.id);
-        }
+      if (this.padAssignments.includes(pad.index)) continue;
+      let targetSlot = this.padAssignments.findIndex(
+        (idx, s) =>
+          idx === null &&
+          this.slotDisconnected[s] &&
+          this.slotSignatures[s] &&
+          this.slotSignatures[s] === pad.id,
+      );
+      if (targetSlot === -1) {
+        targetSlot = this.padAssignments.findIndex(
+          (idx, s) => idx === null && this.slotDisconnected[s],
+        );
+      }
+      if (targetSlot === -1) {
+        targetSlot = this.padAssignments.indexOf(null);
+      }
+      if (targetSlot !== -1) {
+        const wasDisconnected = this.slotDisconnected[targetSlot];
+        this.padAssignments[targetSlot] = pad.index;
+        this.padNames[targetSlot] = this._shortPadName(pad.id);
+        this.slotSignatures[targetSlot] = pad.id || `pad-${targetSlot}`;
+        this.slotDisconnected[targetSlot] = false;
+        this.prevButtons[targetSlot].clear();
+        this.onPadEvent?.({
+          type: wasDisconnected ? "reconnected" : "connected",
+          slot: targetSlot,
+          name: this.padNames[targetSlot],
+        });
       }
     }
     return pads;
@@ -131,6 +174,7 @@ export class InputManager {
     return this.padAssignments.map((idx, slot) => ({
       slot,
       connected: idx !== null,
+      disconnectedWarning: this.slotDisconnected[slot] && idx === null,
       name: this.padNames[slot] || "Keyboard / Bot",
     }));
   }
@@ -138,7 +182,7 @@ export class InputManager {
   rumble(slot, strong = 0.5, weak = 0.35, durationMs = 160) {
     const padIdx = this.padAssignments[slot];
     if (padIdx === null || !navigator.getGamepads) return;
-    const pad = navigator.getGamepads()[padIdx];
+    const pad = this._readActivePads().find((p) => p.index === padIdx);
     const actuator = pad?.vibrationActuator;
     if (actuator && typeof actuator.playEffect === "function") {
       actuator
@@ -253,15 +297,13 @@ export class InputManager {
       return Boolean(val) && !was;
     };
 
-    const keyEdge = (code) => {
-      const down = this.pressedKeyEdges.has(code);
-      return down;
-    };
+    const keyEdge = (code) => this.pressedKeyEdges.has(code);
     const pressedA = keyEdge(km.actionA),
       pressedB = keyEdge(km.actionB),
       pressedX = keyEdge(km.actionX),
       pressedPower = keyEdge(km.power);
     for (const code of Object.values(km)) this.pressedKeyEdges.delete(code);
+
     return {
       steer: Math.max(-1, Math.min(1, steer)),
       throttle: Math.max(-1, Math.min(1, throttle)),
@@ -270,6 +312,8 @@ export class InputManager {
       btnB,
       btnX,
       btnY,
+      padConnected: pad !== null,
+      padDisconnectedWarning: this.slotDisconnected[slot] && pad === null,
       justA: edge("A", btnA) || pressedA,
       justB: edge("B", btnB) || pressedB,
       justX: edge("X", btnX) || pressedX,

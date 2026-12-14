@@ -562,6 +562,90 @@ kbd {
   color: var(--gold);
   font-size: 17px;
 }
+/* 4-meter dark-classroom legibility & spoken English callouts */
+.crew-card h3 {
+  font-size: clamp(21px, 2.25vw, 34px);
+  color: #ffffff;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+}
+.literal {
+  font-size: clamp(14px, 1.3vw, 20px);
+  color: #bfe8ff;
+  font-weight: 600;
+}
+.crew-options button {
+  font-size: clamp(15px, 1.45vw, 22px);
+  color: #ffffff;
+}
+.say-aloud {
+  background: rgba(255, 211, 54, 0.14);
+  border: 2px solid var(--gold);
+  border-radius: 10px;
+  padding: 6px 12px;
+  margin: 4px 0 6px;
+}
+.say-aloud small {
+  display: block;
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  color: var(--gold);
+  font-weight: 900;
+  margin-bottom: 2px;
+}
+.say-aloud strong {
+  display: block;
+  font-size: clamp(18px, 1.9vw, 28px);
+  line-height: 1.15;
+  color: #ffffff;
+  font-weight: 900;
+}
+.wire-sequence {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 6px 0;
+}
+.wire-sequence .word-chip {
+  width: auto;
+  min-width: 58px;
+  height: auto;
+  padding: 5px 10px;
+  font-size: clamp(14px, 1.35vw, 20px);
+  font-weight: 800;
+}
+.pit-badge {
+  margin-left: auto;
+  align-self: center;
+  background: var(--gold);
+  color: #081529;
+  font: 900 14px Apex, sans-serif;
+  letter-spacing: 0.08em;
+  padding: 4px 10px;
+  border-radius: 6px;
+}
+@media (min-width: 751px) and (max-height: 899px) {
+  .crew-card h3 {
+    font-size: clamp(19px, 1.95vw, 27px);
+  }
+  .say-aloud {
+    padding: 4px 10px;
+    margin: 3px 0 4px;
+  }
+  .say-aloud strong {
+    font-size: clamp(16px, 1.55vw, 22px);
+  }
+  .literal {
+    font-size: clamp(13px, 1.15vw, 16px);
+  }
+  .crew-options button {
+    font-size: clamp(14px, 1.3vw, 18px);
+    min-height: 38px;
+  }
+  .wire-sequence .word-chip {
+    padding: 3px 8px;
+    font-size: clamp(13px, 1.15vw, 16px);
+  }
+}
 @media (max-width: 1024px) {
   .crew-credit {
     font-size: 11px;

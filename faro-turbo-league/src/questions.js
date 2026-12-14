@@ -326,6 +326,127 @@ export const GRADE_BANKS = {
   },
 };
 
+export const WORKSHOP_SENTENCES = {
+  1: [
+    {
+      chunks: ['My sister', 'has got', 'curly', 'hair.'],
+      literal: 'Mi hermana tiene cabello rizado.',
+    },
+    {
+      chunks: ['My dad', 'is', 'very', 'tall.'],
+      literal: 'Mi papá es muy alto.',
+    },
+    {
+      chunks: ['I', 'have got', 'brown', 'eyes.'],
+      literal: 'Yo tengo ojos cafés.',
+    },
+    {
+      chunks: ['She', 'has got', 'cool', 'glasses.'],
+      literal: 'Ella tiene lentes geniales.',
+    },
+    {
+      chunks: ['We', 'have got', 'a big', 'family.'],
+      literal: 'Nosotros tenemos una familia grande.',
+    },
+    {
+      chunks: ['My grandpa', 'has got', 'a white', 'beard.'],
+      literal: 'Mi abuelo tiene una barba blanca.',
+    },
+  ],
+  2: [
+    {
+      chunks: ['I was', 'drawing', 'when it', 'broke.'],
+      literal: 'Say the full past sentence aloud!',
+    },
+    {
+      chunks: ['She was', 'painting', 'when the', 'bell rang.'],
+      literal: 'Say the full past sentence aloud!',
+    },
+    {
+      chunks: ['We were', 'walking', 'when it', 'rained.'],
+      literal: 'Say the full past sentence aloud!',
+    },
+    {
+      chunks: ['He was', 'running', 'when he', 'fell.'],
+      literal: 'Say the full past sentence aloud!',
+    },
+    {
+      chunks: ['They were', 'watching', 'when lights', 'went out.'],
+      literal: 'Say the full past sentence aloud!',
+    },
+    {
+      chunks: ['She was', 'riding', 'when she', 'saw it.'],
+      literal: 'Say the full past sentence aloud!',
+    },
+  ],
+  3: [
+    {
+      chunks: ['We are', 'going to', 'visit', 'Oaxaca.'],
+      literal: 'Say the full travel plan aloud!',
+    },
+    {
+      chunks: ['You will', 'see the', 'tall', 'mountains.'],
+      literal: 'Say the full prediction aloud!',
+    },
+    {
+      chunks: ['Take a', 'walk in', 'the big', 'park!'],
+      literal: 'Say the travel recommendation aloud!',
+    },
+    {
+      chunks: ['She is', 'going to', 'pack her', 'passport.'],
+      literal: 'Say the full future plan aloud!',
+    },
+    {
+      chunks: ['You will', 'love the', 'street', 'food!'],
+      literal: 'Say the full travel promise aloud!',
+    },
+    {
+      chunks: ['Our flight', 'leaves at', 'seven', 'tomorrow.'],
+      literal: 'Say the full schedule aloud!',
+    },
+  ],
+};
+
+export const PIT_CALLOUTS = {
+  1: [
+    { line: 'Our driver has got a fast kart!', literal: 'Nuestro piloto tiene un kart rápido.' },
+    { line: 'We have got four new tires!', literal: 'Nosotros tenemos cuatro llantas nuevas.' },
+    { line: 'Our team is ready to race!', literal: 'Nuestro equipo está listo para correr.' },
+    { line: 'He has got a bright helmet!', literal: 'Él tiene un casco brillante.' },
+  ],
+  2: [
+    { line: 'We were racing when the tire popped!', literal: 'Read aloud to lock Tire 1!' },
+    { line: 'He was drifting when he hit the curb!', literal: 'Read aloud to lock Tire 2!' },
+    { line: 'Our kart stopped when the pit opened!', literal: 'Read aloud to lock Tire 3!' },
+    { line: 'They were cheering when we finished!', literal: 'Read aloud to lock Tire 4!' },
+  ],
+  3: [
+    { line: 'We are going to win this race!', literal: 'Read aloud to lock Tire 1!' },
+    { line: 'Our driver will pass everyone!', literal: 'Read aloud to lock Tire 2!' },
+    { line: 'Take the fast lane after the pit!', literal: 'Read aloud to lock Tire 3!' },
+    { line: 'We will finish in first place!', literal: 'Read aloud to lock Tire 4!' },
+  ],
+};
+
+export function completeSentence(q) {
+  if (!q) return '';
+  const correct = q.options?.[q.answer] || '';
+  if (q.prompt.includes('___')) {
+    return q.prompt.replace('___', correct);
+  }
+  return `${q.prompt} — ${correct}`;
+}
+
+export function pickWorkshop(grade, seed = 0) {
+  const list = WORKSHOP_SENTENCES[grade] || WORKSHOP_SENTENCES[1];
+  return list[seed % list.length];
+}
+
+export function getPitCallout(grade, boltIndex = 0) {
+  const list = PIT_CALLOUTS[grade] || PIT_CALLOUTS[1];
+  return list[Math.max(0, Math.min(list.length - 1, boltIndex))];
+}
+
 export function pickQuestion(grade, usedIndices, visible = new Set()) {
   const bank = GRADE_BANKS[grade] || GRADE_BANKS[1];
   const total = bank.questions.length;

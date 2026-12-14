@@ -108,16 +108,27 @@ export class RaceEffects {
           const x = car.pos.x - Math.sin(car.heading) * 2.8,
             z = car.pos.z - Math.cos(car.heading) * 2.8;
           if (car.boostTimer > 0)
-            this.emit(x, car.pos.y + 0.65, z, 0xffbe55, 2, 2.3);
+            this.emit(
+              x,
+              car.pos.y + 0.65,
+              z,
+              car.teamTurbo > 0 ? 0x62f5ff : 0xffbe55,
+              3,
+              2.8,
+            );
+          if (car.wake > 0.15)
+            this.emit(x, car.pos.y + 1.1, z, 0xc7f0ff, 2, 1.8);
+          if (car.trick > 0 && !car.grounded)
+            this.emit(car.pos.x, car.pos.y + 0.9, car.pos.z, 0xffe066, 3, 4.2);
           if (car.drifting) {
             this.skid(car);
             this.emit(
               x,
               car.pos.y + 0.3,
               z,
-              car.driftCharge > 1.3 ? 0x62deff : 0xffc86b,
-              2,
+              car.driftCharge > 1.2 ? 0x62deff : 0xffc86b,
               3,
+              3.4,
             );
           }
         }

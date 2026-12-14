@@ -3,6 +3,7 @@
 
 const CHANNEL_NAME = "faro-turbo-league-v1";
 const SNAPSHOT_KEY = "faro-turbo-league-snapshot-v1";
+const ACTIVE_MATCH_KEY = "faro-turbo-league-active-v1";
 const LEADERBOARD_KEY = "faro-turbo-league-day-board-v1";
 
 export const TEAMS = [
@@ -252,4 +253,36 @@ export function clearDayLeaderboard() {
     // ignore
   }
   return [];
+}
+
+// Active match recovery across accidental page reloads (keeps score, laps, timer & teams).
+export function saveActiveMatch(room, state) {
+  try {
+    localStorage.setItem(
+      `${ACTIVE_MATCH_KEY}:${room}`,
+      JSON.stringify({ ts: Date.now(), state }),
+    );
+  } catch {
+    // ignore quota errors
+  }
+}
+
+export function loadActiveMatch(room, maxAgeMs = 30 * 60 * 1000) {
+  try {
+    const raw = localStorage.getItem(`${ACTIVE_MATCH_KEY}:${room}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed?.state || Date.now() - parsed.ts > maxAgeMs) return null;
+    return parsed.state;
+  } catch {
+    return null;
+  }
+}
+
+export function clearActiveMatch(room) {
+  try {
+    localStorage.removeItem(`${ACTIVE_MATCH_KEY}:${room}`);
+  } catch {
+    // ignore
+  }
 }
