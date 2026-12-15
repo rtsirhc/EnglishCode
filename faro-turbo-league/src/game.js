@@ -55,7 +55,8 @@ class FaroTurboGame {
     // Renderer tuned for silky FPS on Intel Haswell integrated GPU
     this.renderer = new THREE.WebGLRenderer({
       canvas: this.canvas,
-      antialias: true,
+      antialias: false,
+      stencil: false,
       powerPreference: "high-performance",
     });
     this.fastMode = false;
@@ -67,16 +68,16 @@ class FaroTurboGame {
     this.commandResults = new Map();
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.15;
-    this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFShadowMap;
-    this.renderer.shadowMap.autoUpdate = false;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
+    this.renderer.shadowMap.enabled = false;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.0));
     this.renderer.setSize(window.innerWidth, window.innerHeight, false);
 
     this.scene = createBaseScene();
-    this.initEnvironmentMap();
+    this.scene.matrixWorldAutoUpdate = false;
     this.effects = new RaceEffects(this.scene);
     this.worldMeta = null;
+    this.quadEls = [];
+    this.lastHudUpdate = 0;
 
     // 4 Split-screen player cameras + 1 shared stadium camera
     this.cameras = TEAMS.map(
@@ -449,10 +450,10 @@ class FaroTurboGame {
     document.getElementById("btn-hud-perf").addEventListener("click", (e) => {
       this.autoQuality = false;
       this.fastMode = !this.fastMode;
-      this.scene.environment = this.fastMode ? null : this.envMap || null;
-      this.renderer.shadowMap.enabled = !this.fastMode;
+      this.scene.environment = null;
+      this.renderer.shadowMap.enabled = false;
       this.renderer.setPixelRatio(
-        this.fastMode ? 0.8 : Math.min(window.devicePixelRatio || 1, 1.25),
+        this.fastMode ? 0.75 : Math.min(window.devicePixelRatio || 1, 1.0),
       );
       e.currentTarget.textContent = this.fastMode ? "⚡ Fast" : "✨ HD";
     });
@@ -964,7 +965,7 @@ class FaroTurboGame {
     this.elModeBadge.textContent = `${modeObj.icon} ${modeObj.title} · ${this.groupName}`;
     this.buildSplitHud();
     this.updateCarMeshes(1);
-    this.updateHud();
+    this.updateHud(true);
     document.getElementById("btn-hud-pause").textContent = "⏸ Pause";
     this.broadcastSnapshot();
   }
@@ -2417,6 +2418,7 @@ class FaroTurboGame {
   buildSplitHud() {
     this.elSplitGrid.innerHTML = "";
     this.elSplitGrid.classList.toggle("stadium-mode", !this.splitScreen);
+    this.quadEls = [];
     TEAMS.forEach((team, i) => {
       const pane = document.createElement("div");
       pane.className = "quad-hud";
@@ -2434,10 +2436,32 @@ class FaroTurboGame {
         <div class="quad-pit hidden" id="quad-pit-${i}"></div>
       `;
       this.elSplitGrid.appendChild(pane);
+      const objective = pane.querySelector(`#objective-${i}`);
+      this.quadEls.push({
+        pane,
+        statEl: pane.querySelector(`#quad-stat-${i}`),
+        pwrEl: pane.querySelector(`#quad-power-${i}`),
+        statusEl: pane.querySelector(`#quad-status-${i}`),
+        pitEl: pane.querySelector(`#quad-pit-${i}`),
+        speedEl: pane.querySelector(`#speed-${i}`),
+        driftEl: pane.querySelector(`#drift-${i}`),
+        crewEl: pane.querySelector(`#crew-delivery-${i}`),
+        objective,
+        objIcon: objective.firstElementChild,
+        objArrow: objective.lastElementChild,
+        cache: {},
+      });
     });
+    this.lastHudUpdate = 0;
   }
 
-  updateHud() {
+  updateHud(force = false) {
+    const now = performance.now();
+    if (!force && this.phase !== "pitstop" && now - this.lastHudUpdate < 80) {
+      return;
+    }
+    this.lastHudUpdate = now;
+
     const pitButton = document.getElementById("btn-hud-pit");
     const pitLabel = this.phase === "pitstop" ? "Release all" : "🔧 Pit Stop";
     if (pitButton.textContent !== pitLabel) pitButton.textContent = pitLabel;
@@ -2445,17 +2469,35 @@ class FaroTurboGame {
       const seconds = Math.ceil(this.timeLeft);
       const m = Math.floor(seconds / 60);
       const s = seconds % 60;
-      this.elTimer.textContent = `${m}:${String(s).padStart(2, "0")}`;
-      this.elTimer.classList.toggle("urgent", this.timeLeft <= 20);
+      const timerStr = `${m}:${String(s).padStart(2, "0")}`;
+      if (this.elTimer._v !== timerStr) {
+        this.elTimer._v = timerStr;
+        this.elTimer.textContent = timerStr;
+      }
+      const urgent = this.timeLeft <= 20;
+      if (this.elTimer._u !== urgent) {
+        this.elTimer._u = urgent;
+        this.elTimer.classList.toggle("urgent", urgent);
+      }
     } else {
       const m = Math.floor(this.elapsed / 60);
       const s = Math.floor(this.elapsed % 60);
-      this.elTimer.textContent = `∞ ${m}:${String(s).padStart(2, "0")}`;
-      this.elTimer.classList.remove("urgent");
+      const timerStr = `∞ ${m}:${String(s).padStart(2, "0")}`;
+      if (this.elTimer._v !== timerStr) {
+        this.elTimer._v = timerStr;
+        this.elTimer.textContent = timerStr;
+      }
+      if (this.elTimer._u) {
+        this.elTimer._u = false;
+        this.elTimer.classList.remove("urgent");
+      }
     }
 
     if (this.modeId === "soccer" && this.phase !== "pitstop") {
-      this.elScoreBanner.classList.remove("hidden");
+      if (this.elScoreBanner._h !== false) {
+        this.elScoreBanner._h = false;
+        this.elScoreBanner.classList.remove("hidden");
+      }
       const scoreKey = this.soccerScore.blue + "-" + this.soccerScore.orange;
       if (this.elScoreBanner.dataset.score !== scoreKey) {
         this.elScoreBanner.dataset.score = scoreKey;
@@ -2465,137 +2507,199 @@ class FaroTurboGame {
         <span style="color:#ff7b29">${this.soccerScore.orange} ORANGE</span>
       `;
       }
-    } else {
+    } else if (this.elScoreBanner._h !== true) {
+      this.elScoreBanner._h = true;
       this.elScoreBanner.classList.add("hidden");
     }
 
     const ord = ["", "1st", "2nd", "3rd", "4th"];
     this.cars.forEach((car, i) => {
-      const statEl = document.getElementById(`quad-stat-${i}`);
-      const pwrEl = document.getElementById(`quad-power-${i}`);
-      const statusEl = document.getElementById(`quad-status-${i}`);
-      const pitEl = document.getElementById(`quad-pit-${i}`);
-      if (!statEl) return;
-      const objective = document.getElementById(`objective-${i}`);
+      const q = this.quadEls[i];
+      if (!q) return;
+      const {
+        pane,
+        statEl,
+        pwrEl,
+        statusEl,
+        pitEl,
+        speedEl,
+        driftEl,
+        crewEl,
+        objective,
+        objIcon,
+        objArrow,
+        cache,
+      } = q;
+
       const target =
         this.modeId === "soccer"
           ? this.ball.pos
           : this.modeId === "crown" && this.crownState.holder !== i
             ? (this.cars[this.crownState.holder]?.pos ?? this.crownState.pos)
             : null;
-      objective.classList.toggle("hidden", !target);
+      const hideObj = !target;
+      if (cache.hideObj !== hideObj) {
+        cache.hideObj = hideObj;
+        objective.classList.toggle("hidden", hideObj);
+      }
       if (target) {
+        const icon = this.modeId === "soccer" ? "⚽" : "👑";
+        if (cache.objIcon !== icon) {
+          cache.objIcon = icon;
+          objIcon.textContent = icon;
+        }
         const bearing = Math.atan2(target.x - car.pos.x, target.z - car.pos.z);
-        objective.firstElementChild.textContent =
-          this.modeId === "soccer" ? "⚽" : "👑";
-        objective.lastElementChild.style.transform = `rotate(${car.heading - bearing}rad)`;
+        const deg = Math.round(((car.heading - bearing) * 180) / Math.PI);
+        if (cache.objDeg !== deg) {
+          cache.objDeg = deg;
+          objArrow.style.transform = `rotate(${deg}deg)`;
+        }
       }
 
+      let statStr = "";
       if (this.modeId === "race") {
-        statEl.textContent = `${ord[car.rank] || ""} · LAP ${car.lap}`;
-        if (statEl.dataset.rank && Number(statEl.dataset.rank) !== car.rank) {
+        statStr = `${ord[car.rank] || ""} · LAP ${car.lap}`;
+        if (cache.rank && cache.rank !== car.rank) {
           statEl.classList.remove("rank-up", "rank-down");
-          void statEl.offsetWidth;
-          statEl.classList.add(
-            car.rank < Number(statEl.dataset.rank) ? "rank-up" : "rank-down",
-          );
+          statEl.classList.add(car.rank < cache.rank ? "rank-up" : "rank-down");
         }
-        statEl.dataset.rank = car.rank;
+        cache.rank = car.rank;
       } else if (this.modeId === "soccer") {
-        statEl.textContent =
-          car.team.side === "blue" ? "BLUE SIDE" : "ORANGE SIDE";
+        statStr = car.team.side === "blue" ? "BLUE SIDE" : "ORANGE SIDE";
       } else {
         const hasCrown = this.crownState.holder === i;
-        statEl.textContent = `${hasCrown ? "👑 " : ""}${Math.floor(car.points)} pts`;
+        statStr = `${hasCrown ? "👑 " : ""}${Math.floor(car.points)} pts`;
+      }
+      if (cache.stat !== statStr) {
+        cache.stat = statStr;
+        statEl.textContent = statStr;
       }
 
-      if (car.heldPower) {
-        const p = POWERS[car.heldPower];
-        pwrEl.textContent = `${p.icon} ${p.name} [X/RB]`;
-        pwrEl.style.background = p.color;
-        pwrEl.style.color = "#091021";
-      } else {
-        pwrEl.textContent = "";
-        pwrEl.style.background = "transparent";
+      const pwrKey = car.heldPower || "";
+      if (cache.pwr !== pwrKey) {
+        cache.pwr = pwrKey;
+        if (car.heldPower) {
+          const p = POWERS[car.heldPower];
+          pwrEl.textContent = `${p.icon} ${p.name} [X/RB]`;
+          pwrEl.style.background = p.color;
+          pwrEl.style.color = "#091021";
+        } else {
+          pwrEl.textContent = "";
+          pwrEl.style.background = "transparent";
+        }
       }
 
-      document.getElementById(`speed-${i}`).textContent = String(
-        Math.round(Math.abs(car.speed) * 3),
+      const spdStr = String(Math.round(Math.abs(car.speed) * 3));
+      if (cache.spd !== spdStr) {
+        cache.spd = spdStr;
+        speedEl.textContent = spdStr;
+      }
+
+      const driftPct = Math.round(
+        Math.min(
+          100,
+          (car.drifting
+            ? car.driftCharge / 1.3
+            : car.wake > 0
+              ? car.wake / 0.9
+              : car.teamTurbo > 0
+                ? car.teamTurbo / 2.4
+                : (car.crewUses % 3) / 3) * 100,
+        ),
       );
-      document.getElementById(`drift-${i}`).style.width =
-        `${Math.min(100, (car.drifting ? car.driftCharge / 1.3 : car.wake > 0 ? car.wake / 0.9 : car.teamTurbo > 0 ? car.teamTurbo / 2.4 : (car.crewUses % 3) / 3) * 100)}%`;
+      if (cache.drift !== driftPct) {
+        cache.drift = driftPct;
+        driftEl.style.width = `${driftPct}%`;
+      }
+
       const padWarn =
         !this.isBot[i] &&
         this.input.slotDisconnected[i] &&
         this.input.padAssignments[i] === null;
-      document.getElementById(`crew-delivery-${i}`).textContent = padWarn
+      const crewStr = padWarn
         ? "⚠️ PAD LOST · RECONNECT / KEYS"
         : car.drifting
           ? "DRIFT → RELEASE FOR TURBO"
           : car.wake > 0
             ? `SLIPSTREAM ${Math.floor((car.wake / 0.9) * 100)}%`
             : `TEAM TURBO   ${car.crewUses % 3} / 3`;
-      document
-        .getElementById(`quad-${i}`)
-        .classList.toggle("pad-lost", padWarn);
-      document
-        .getElementById(`quad-${i}`)
-        .classList.toggle("turbo-view", car.boostTimer > 0);
-      // Active status effects overlay
+      if (cache.crew !== crewStr) {
+        cache.crew = crewStr;
+        crewEl.textContent = crewStr;
+      }
+      if (cache.padWarn !== padWarn) {
+        cache.padWarn = padWarn;
+        pane.classList.toggle("pad-lost", padWarn);
+      }
+      const turboOn = car.boostTimer > 0;
+      if (cache.turbo !== turboOn) {
+        cache.turbo = turboOn;
+        pane.classList.toggle("turbo-view", turboOn);
+      }
+
+      let stText = "";
+      let stCls = "quad-status";
       if (
         car.freezeTimer <= 0 &&
         (!car.grounded || car.rewardTime > 0 || car.wake > 0.15)
       ) {
-        statusEl.textContent = !car.grounded
+        stText = !car.grounded
           ? car.trick
             ? "AIR SPIN!"
             : "LB / B • SPIN"
           : car.rewardTime > 0
             ? car.reward
             : "DRAFTING";
-        statusEl.className = "quad-status boosted";
+        stCls = "quad-status boosted";
       } else if (car.freezeTimer > 0) {
-        statusEl.textContent = `❄️ FROZEN ${car.freezeTimer.toFixed(1)}s`;
-        statusEl.className = "quad-status frozen";
+        stText = `❄️ FROZEN ${car.freezeTimer.toFixed(1)}s`;
+        stCls = "quad-status frozen";
       } else if (car.reverseTimer > 0) {
-        statusEl.textContent = `🔄 REVERSED ${car.reverseTimer.toFixed(1)}s`;
-        statusEl.className = "quad-status reversed";
+        stText = `🔄 REVERSED ${car.reverseTimer.toFixed(1)}s`;
+        stCls = "quad-status reversed";
       } else if (car.boostTimer > 0) {
-        statusEl.textContent = `⚡ TURBO BOOST!`;
-        statusEl.className = "quad-status boosted";
+        stText = `⚡ TURBO BOOST!`;
+        stCls = "quad-status boosted";
       } else if (car.shieldTimer > 0) {
-        statusEl.textContent = `🛡️ SHIELD ON`;
-        statusEl.className = "quad-status shielded";
-      } else {
-        statusEl.textContent = "";
-        statusEl.className = "quad-status";
+        stText = `🛡️ SHIELD ON`;
+        stCls = "quad-status shielded";
+      }
+      if (cache.stText !== stText) {
+        cache.stText = stText;
+        statusEl.textContent = stText;
+      }
+      if (cache.stCls !== stCls) {
+        cache.stCls = stCls;
+        statusEl.className = stCls;
       }
 
       // Pit stop mini-game prompt per quadrant!
       if (car.pitActive) {
-        pitEl.classList.remove("hidden");
-        const nextSym = car.pitSequence[car.pitBolts];
-        const wheelsHtml = [0, 1, 2, 3]
-          .map(
-            (w) =>
-              `<span class="tire-dot ${w < car.pitBolts ? "done" : ""}">🛞</span>`,
-          )
-          .join("");
-        const pitMarkup = `
-          <div class="pit-title">🔧 CHANGE TIRES (${car.pitBolts}/4)</div>
-          <div class="pit-wheels">${wheelsHtml}</div>
-          ${
-            nextSym
-              ? `<div class="pit-prompt">PRESS <span class="pit-btn-chip" style="background:${nextSym.color}">${nextSym.label}</span></div>`
-              : ""
-          }
-
-        `;
+        if (cache.pitHidden !== false) {
+          cache.pitHidden = false;
+          pitEl.classList.remove("hidden");
+        }
         if (pitEl.dataset.bolts !== String(car.pitBolts)) {
-          pitEl.innerHTML = pitMarkup;
+          const nextSym = car.pitSequence[car.pitBolts];
+          const wheelsHtml = [0, 1, 2, 3]
+            .map(
+              (w) =>
+                `<span class="tire-dot ${w < car.pitBolts ? "done" : ""}">🛞</span>`,
+            )
+            .join("");
+          pitEl.innerHTML = `
+            <div class="pit-title">🔧 CHANGE TIRES (${car.pitBolts}/4)</div>
+            <div class="pit-wheels">${wheelsHtml}</div>
+            ${
+              nextSym
+                ? `<div class="pit-prompt">PRESS <span class="pit-btn-chip" style="background:${nextSym.color}">${nextSym.label}</span></div>`
+                : ""
+            }
+          `;
           pitEl.dataset.bolts = car.pitBolts;
         }
-      } else {
+      } else if (cache.pitHidden !== true) {
+        cache.pitHidden = true;
         pitEl.classList.add("hidden");
         delete pitEl.dataset.bolts;
       }
@@ -2770,21 +2874,11 @@ class FaroTurboGame {
   renderScene() {
     const w = window.innerWidth;
     const h = window.innerHeight;
-    // Reuse the shadow of the campus in Fast mode. Moving objects have
-    // separate contact shadows and must not leave silhouettes on the grid.
-    if (this.worldMeta.cachedShadows !== this.fastMode) {
-      this.worldMeta.cachedShadows = this.fastMode;
-      this.renderer.shadowMap.enabled = true;
-      for (const car of this.cars)
-        car.mesh.traverse((o) => {
-          if (o.isMesh && !o.material.transparent)
-            o.castShadow = !this.fastMode;
-        });
-      this.renderer.shadowMap.needsUpdate = true;
-    }
-    if (!this.fastMode) this.renderer.shadowMap.needsUpdate = true;
+    // Update scene world matrices ONCE per frame instead of 4× across split-screen viewports.
+    this.scene.updateMatrixWorld();
 
     if (this.phase === "lobby" || !this.splitScreen) {
+      this.stadiumCam.updateMatrixWorld();
       this.renderer.setScissorTest(false);
       this.renderer.setViewport(0, 0, w, h);
       this.renderer.render(this.scene, this.stadiumCam);
@@ -2795,7 +2889,6 @@ class FaroTurboGame {
     this.renderer.setScissorTest(true);
     const hw = Math.floor(w / 2);
     const hh = Math.floor(h / 2);
-    // Quadrant layout: P1 Top-Left, P2 Top-Right, P3 Bottom-Left, P4 Bottom-Right
     const rects = [
       [0, hh, hw, h - hh],
       [hw, hh, w - hw, h - hh],
@@ -2806,19 +2899,27 @@ class FaroTurboGame {
     for (let i = 0; i < 4; i++) {
       const [x, y, rw, rh] = rects[i];
       const cam = this.cameras[i];
-      cam.aspect = rw / Math.max(1, rh);
-      cam.updateProjectionMatrix();
+      const aspect = rw / Math.max(1, rh);
+      if (
+        Math.abs(cam.aspect - aspect) > 0.001 ||
+        Math.abs((cam.userData.lastFov || 0) - cam.fov) > 0.01
+      ) {
+        cam.aspect = aspect;
+        cam.userData.lastFov = cam.fov;
+        cam.updateProjectionMatrix();
+      }
+      cam.updateMatrixWorld();
       this.renderer.setViewport(x, y, rw, rh);
       this.renderer.setScissor(x, y, rw, rh);
-      // A close pursuer must never block this driver's camera.
       const focus = this.cars[i];
       const vx = cam.position.x - focus.pos.x,
         vz = cam.position.z - focus.pos.z;
+      const vLen2 = vx * vx + vz * vz || 1;
       for (const rival of this.cars) {
         if (rival === focus) continue;
         const dx = rival.pos.x - focus.pos.x,
           dz = rival.pos.z - focus.pos.z;
-        const along = (dx * vx + dz * vz) / (vx * vx + vz * vz);
+        const along = (dx * vx + dz * vz) / vLen2;
         rival.mesh.visible = !(
           (along > 0.12 &&
             along < 1.27 &&

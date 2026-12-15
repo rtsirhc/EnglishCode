@@ -100,27 +100,101 @@ export function batchStatic(group) {
     group.add(mesh);
   }
 }
+// Merge rigid, untextured, opaque parts that differ only in color: the color
+// moves into a vertex attribute, so the pixels match the separate meshes.
+// Roughness/metalness are bucketed to 0.05, which is invisible on a TV.
+export function batchByColor(group) {
+  const buckets = new Map();
+  group.updateWorldMatrix(true, true);
+  const local = new THREE.Matrix4().copy(group.matrixWorld).invert();
+  group.traverse((o) => {
+    for (let p = o; p && p !== group; p = p.parent)
+      if (p.userData.dynamic || !p.visible) return;
+    const m = o.material;
+    if (
+      !o.isMesh ||
+      Array.isArray(m) ||
+      m.transparent ||
+      m.map ||
+      m.matcap ||
+      m.vertexColors ||
+      !["MeshStandardMaterial", "MeshPhysicalMaterial", "MeshLambertMaterial", "MeshPhongMaterial", "MeshBasicMaterial"].includes(m.type)
+    )
+      return;
+    const q = (v) => Math.round((v ?? 0) * 20);
+    const key = [
+      m.type,
+      q(m.roughness),
+      q(m.metalness),
+      q(m.shininess),
+      q(m.clearcoat),
+      q(m.clearcoatRoughness),
+      m.emissive?.getHex() ?? 0,
+      q(m.emissiveIntensity),
+      m.side,
+      m.flatShading,
+    ].join("|");
+    if (!buckets.has(key))
+      buckets.set(key, {
+        material: m,
+        parts: [],
+        objects: [],
+        cast: false,
+        receive: false,
+      });
+    const b = buckets.get(key);
+    let g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+    for (const name of Object.keys(g.attributes))
+      if (name !== "position" && name !== "normal") g.deleteAttribute(name);
+    g.applyMatrix4(o.matrixWorld).applyMatrix4(local);
+    const n = g.attributes.position.count;
+    const colors = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) {
+      colors[i * 3] = m.color.r;
+      colors[i * 3 + 1] = m.color.g;
+      colors[i * 3 + 2] = m.color.b;
+    }
+    g.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+    b.parts.push(g);
+    b.objects.push(o);
+    b.cast ||= o.castShadow;
+    b.receive ||= o.receiveShadow;
+  });
+  for (const b of buckets.values()) {
+    if (b.objects.length < 2) {
+      b.parts.forEach((p) => p.dispose());
+      continue;
+    }
+    const geo = mergeGeometries(b.parts);
+    b.parts.forEach((p) => p.dispose());
+    if (!geo) continue;
+    const material = b.material.clone();
+    material.color.setRGB(1, 1, 1);
+    material.vertexColors = true;
+    const mesh = new THREE.Mesh(geo, material);
+    mesh.castShadow = b.cast;
+    mesh.receiveShadow = b.receive;
+    b.objects.forEach((o) => {
+      o.removeFromParent();
+      o.geometry.dispose();
+    });
+    group.add(mesh);
+  }
+}
+
 export function buildCampus(parent, mode) {
   const g = new THREE.Group();
   g.name = "Faro campus — reference-inspired";
   const m = {
-    cream: new THREE.MeshStandardMaterial({ color: 0xeee1b8, roughness: 0.86 }),
-    gray: new THREE.MeshStandardMaterial({ color: 0x8f8b7d, roughness: 0.9 }),
-    white: new THREE.MeshStandardMaterial({ color: 0xf7efd9, roughness: 0.65 }),
-    red: new THREE.MeshStandardMaterial({ color: 0x943d41, roughness: 0.7 }),
-    metal: new THREE.MeshStandardMaterial({
-      color: 0x344950,
-      roughness: 0.45,
-      metalness: 0.4,
-    }),
-    glass: new THREE.MeshStandardMaterial({
-      color: 0x5c9ba8,
-      roughness: 0.22,
-      metalness: 0.45,
-    }),
-    wood: new THREE.MeshStandardMaterial({ color: 0xa5683d, roughness: 0.8 }),
-    leaf: new THREE.MeshStandardMaterial({ color: 0x527b4b, roughness: 0.9 }),
-    leaf2: new THREE.MeshStandardMaterial({ color: 0x719154, roughness: 0.9 }),
+    cream: new THREE.MeshLambertMaterial({ color: 0xeee1b8 }),
+    gray: new THREE.MeshLambertMaterial({ color: 0x8f8b7d }),
+    white: new THREE.MeshLambertMaterial({ color: 0xf7efd9 }),
+    red: new THREE.MeshLambertMaterial({ color: 0x943d41 }),
+    metal: new THREE.MeshLambertMaterial({ color: 0x3a525c }),
+    glass: new THREE.MeshPhongMaterial({ color: 0x5c9ba8, shininess: 80 }),
+    wood: new THREE.MeshLambertMaterial({ color: 0xa5683d }),
+    leaf: new THREE.MeshLambertMaterial({ color: 0x527b4b }),
+    leaf2: new THREE.MeshLambertMaterial({ color: 0x719154 }),
   };
   const box = (x, y, z, w, h, d, mat) => {
     const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m[mat] || mat);
@@ -159,9 +233,8 @@ export function buildCampus(parent, mode) {
     sz = mode === "race" ? -17.9 : -80.3;
   const badge = new THREE.Mesh(
     new THREE.PlaneGeometry(30, 7.5),
-    new THREE.MeshStandardMaterial({
+    new THREE.MeshLambertMaterial({
       map: sign("INSTITUTO FARO", "SALTILLO · ENGLISH MOTOR CLUB"),
-      roughness: 0.8,
     }),
   );
   badge.position.set(sx, 15, sz);
@@ -173,9 +246,9 @@ export function buildCampus(parent, mode) {
   const tree = (x, z, scale = 1) => {
     box(x, 0.5, z, 4 * scale, 1, 4 * scale, "gray");
     box(x, 3.5 * scale, z, 0.75 * scale, 6 * scale, 0.75 * scale, "wood");
-    for (let i = 0; i < 7; i++) {
+    for (let i = 0; i < 6; i++) {
       const o = new THREE.Mesh(
-        new THREE.IcosahedronGeometry((2.8 - i * 0.11) * scale, 1),
+        new THREE.IcosahedronGeometry((2.8 - i * 0.11) * scale, 0),
         i % 2 ? m.leaf2 : m.leaf,
       );
       o.position.set(
@@ -199,19 +272,19 @@ export function buildCampus(parent, mode) {
     const x = Math.cos(a) * r,
       z = Math.sin(a) * r;
     const bush = new THREE.Mesh(
-      new THREE.SphereGeometry(1.8, 10, 6),
+      new THREE.IcosahedronGeometry(1.8, 0),
       i % 2 ? m.leaf : m.leaf2,
     );
     bush.position.set(x, 1.2, z);
     bush.scale.set(1.7, 0.8, 1);
-    bush.castShadow = true;
+    bush.castShadow = false;
     g.add(bush);
     if (i % 3 === 0) box(x, 2.6, z, 0.6, 0.5, 0.6, m.red);
   }
   // Low roofs beyond the school form the blocks along the boulevard.
   const roofs = [m.white, m.cream, m.gray, m.red];
-  for (let i = 0; i < 86; i++) {
-    const a = (i / 86) * Math.PI * 2,
+  for (let i = 0; i < 56; i++) {
+    const a = (i / 56) * Math.PI * 2,
       r = 144 + 10 * Math.sin(3 * i);
     const h = 4 + ((i * 17) % 9);
     const block = new THREE.Group();
@@ -222,15 +295,14 @@ export function buildCampus(parent, mode) {
       const o = box(0, y, z, w, height, d, material);
       block.add(o);
     }
-    facade(h / 2, 0, 11, h, 10, roofs[i % 4]);
-    facade(h, -0.4, 11.6, 0.52, 10.8, m.white);
-    facade(h - 2, -5.04, 8, 1.5, 0.15, m.glass);
+    facade(h / 2, 0, 15.5, h, 10, roofs[i % 4]);
+    facade(h, -0.4, 16.2, 0.52, 10.8, m.white);
+    facade(h - 2, -5.04, 11, 1.5, 0.15, m.glass);
     if (i % 4 === 0) facade(h + 1.2, 0, 3, 2.4, 3, m.metal);
   }
   // Spectators are grouped by shirt color and share a small set of materials.
   const crowd = [m.red, m.white, m.metal, m.glass, m.wood];
   const skin = new THREE.MeshLambertMaterial({ color: 0xeaa579 });
-  const headGeo = new THREE.IcosahedronGeometry(0.32, 0);
   // Bleachers and alternating school-color seats facing the course.
   const tribune = (x, z, angle) => {
     const stand = new THREE.Group();
@@ -247,29 +319,17 @@ export function buildCampus(parent, mode) {
           y = row * 1.12 + 1.25,
           z = -row * 1.65;
         const color = ["red", "white", "metal"][(i + row * 2) % 3];
-        seat(x, y, z, 1.52, 0.33, 1.3, color);
-        seat(x, y + 0.55, z - 0.55, 1.52, 1.05, 0.22, color);
-        if ((i + row * 4) % 7 === 0) continue;
+        const empty = (i + row * 4) % 7 === 0;
+        if (empty) {
+          seat(x, y, z, 1.52, 0.33, 1.3, color);
+          seat(x, y + 0.55, z - 0.55, 1.52, 1.05, 0.22, color);
+          continue;
+        }
         const raised = ((i * 3 + row) % 3) * 0.19;
         const shirt = crowd[(i * 7 + row) % 5];
-        seat(x, y + 0.65 + raised, z, 0.82, 1.02, 0.61, shirt);
-        const head = new THREE.Mesh(headGeo, skin);
-        head.position.set(x, y + 1.36 + raised, z);
+        seat(x, y + 0.65 + raised, z, 0.96, 1.12, 0.66, shirt);
+        const head = box(x, y + 1.42 + raised, z, 0.56, 0.56, 0.56, skin);
         stand.add(head);
-        seat(x, y + 1.6 + raised, z, 0.62, 0.22, 0.74, shirt);
-        for (const side of [-1, 1]) {
-          const arm = box(
-            x + 0.52 * side,
-            y + 0.93 + raised * 2,
-            z + 0.16,
-            0.23,
-            0.9,
-            0.25,
-            shirt,
-          );
-          arm.rotation.z = side * (raised > 0.1 ? -0.44 : 0.35);
-          stand.add(arm);
-        }
       }
     }
     for (const x of [-16, 0, 16]) seat(x, 5, -7.5, 0.4, 10, 0.4, "metal");
@@ -313,15 +373,15 @@ export function buildCampus(parent, mode) {
     );
   }
   batchStatic(g);
+  batchByColor(g);
   parent.add(g);
 }
 export function addCircuitFurniture(group, meta, elevation) {
   const curve = meta.trackCurve;
   if (!curve) return;
   const g = new THREE.Group();
-  const railMat = new THREE.MeshStandardMaterial({
+  const railMat = new THREE.MeshLambertMaterial({
     color: 0xf2eadb,
-    roughness: 0.68,
   });
   // Strings of triangular pennants dip over the track on each side of the campus.
   const pennants = [],
@@ -414,7 +474,7 @@ export function buildSky(scene) {
   skyMap.colorSpace = THREE.SRGBColorSpace;
   skyMap.wrapS = THREE.RepeatWrapping;
   // The panorama contains the upper hemisphere. The camera stays at its centre.
-  const dome = new THREE.SphereGeometry(1, 128, 64);
+  const dome = new THREE.SphereGeometry(1, 32, 16);
   const uv = dome.attributes.uv;
   for (let i = 0; i < uv.count; i++)
     uv.setXY(i, 0.5 - uv.getX(i), Math.max(0, 1 - (1 - uv.getY(i)) * 1.91));
@@ -430,7 +490,7 @@ export function buildSky(scene) {
   );
   sky.scale.setScalar(350);
   sky.frustumCulled = false;
-  sky.renderOrder = -1;
+  sky.renderOrder = 100;
   sky.onBeforeRender = (_r, _s, cam) => {
     sky.position.copy(cam.position);
     sky.updateMatrixWorld(true);
@@ -488,7 +548,7 @@ export function buildSky(scene) {
         [2, 7.8],
         [0, 8],
       ].map(([x, y]) => new THREE.Vector2(x, y)),
-      64,
+      16,
     ).toNonIndexed();
     const pos = geometry.attributes.position,
       colors = [];
@@ -560,22 +620,10 @@ export function addSchoolHall(group, meta) {
   const p = meta.trackCurve.getPointAt(0.32),
     tan = meta.trackCurve.getTangentAt(0.32);
   const hall = new THREE.Group();
-  const cream = new THREE.MeshStandardMaterial({
-    color: 0xf1e3b5,
-    roughness: 0.8,
-  });
-  const gray = new THREE.MeshStandardMaterial({
-    color: 0x928d7c,
-    roughness: 0.8,
-  });
-  const dark = new THREE.MeshStandardMaterial({
-    color: 0x294451,
-    roughness: 0.55,
-  });
-  const wood = new THREE.MeshStandardMaterial({
-    color: 0x9d6e49,
-    roughness: 0.8,
-  });
+  const cream = new THREE.MeshLambertMaterial({ color: 0xf1e3b5 });
+  const gray = new THREE.MeshLambertMaterial({ color: 0x928d7c });
+  const dark = new THREE.MeshLambertMaterial({ color: 0x294451 });
+  const wood = new THREE.MeshLambertMaterial({ color: 0x9d6e49 });
   const add = (x, y, z, w, h, d, mat) => {
     const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
     o.position.set(x, y, z);
@@ -616,6 +664,7 @@ export function addSchoolHall(group, meta) {
       arm.add(blade);
       pivot.add(arm);
     }
+    batchStatic(pivot);
     hall.add(pivot);
     meta.animated.push((dt) => (pivot.rotation.y += dt * 2.5));
   }

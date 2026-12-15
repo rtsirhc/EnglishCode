@@ -57,14 +57,12 @@ export function projectTrack(samples, pos) {
 
 export function viaduct(group, meta) {
   const curve = meta.trackCurve;
-  const n = 320;
-  const base = new THREE.MeshStandardMaterial({
+  const n = 160;
+  const base = new THREE.MeshLambertMaterial({
     color: 0x394762,
-    roughness: 0.8,
   });
-  const metallic = new THREE.MeshStandardMaterial({
+  const metallic = new THREE.MeshLambertMaterial({
     color: 0x96b4c3,
-    metalness: 0.35,
   });
   const pin = new THREE.MeshBasicMaterial({
     color: 0xffbf36,
@@ -124,7 +122,6 @@ export function viaduct(group, meta) {
     g.computeVertexNormals();
     mat.side = THREE.DoubleSide;
     const o = new THREE.Mesh(g, mat);
-    o.receiveShadow = true;
     group.add(o);
   }
   for (const side of [-1, 1]) {
@@ -133,15 +130,14 @@ export function viaduct(group, meta) {
     strip(side, 10.29, 1.62, 10.3, 1.76, pin);
     strip(side, 10.3, 1.76, 10.91, 1.76, metallic);
     strip(side, 10.9, -1.25, 10.9, 1.76, base);
-    strip(side, 10.9, -1.25, 0, -1.25, base, 118, 280);
-    for (let i = 120; i < 280; i += 10) {
+    strip(side, 10.9, -1.25, 0, -1.25, base, 59, 140);
+    for (let i = 60; i < 140; i += 5) {
       const { p, r, d } = rows[i];
       if (p.y < 1.25) continue;
       const column = new THREE.Mesh(new THREE.BoxGeometry(2, p.y, 3), metallic);
       column.position.copy(p).addScaledVector(r, side * 7);
       column.position.y = p.y / 2 - 0.6;
       column.rotation.y = Math.atan2(d.x, d.z);
-      column.castShadow = true;
       group.add(column);
     }
   }
@@ -155,17 +151,16 @@ export function viaduct(group, meta) {
     toneMapped: false,
   });
   for (let i = 0; i < 6; i++) {
-    const { p, d } = rows[132 + i * 4];
+    const { p, d } = rows[66 + i * 2];
     const hoop = new THREE.Mesh(
-      new THREE.TorusGeometry(11.7, 0.45, 7, 36, Math.PI),
+      new THREE.TorusGeometry(11.7, 0.45, 5, 20, Math.PI),
       base,
     );
     hoop.position.copy(p);
     hoop.rotation.y = Math.atan2(d.x, d.z);
-    hoop.castShadow = true;
     group.add(hoop);
     const edge = new THREE.Mesh(
-      new THREE.TorusGeometry(11.25, 0.16, 5, 36, Math.PI),
+      new THREE.TorusGeometry(11.25, 0.16, 4, 20, Math.PI),
       i % 2 ? amber : blue,
     );
     edge.position.copy(p);

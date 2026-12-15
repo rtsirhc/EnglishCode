@@ -163,33 +163,41 @@ export class RaceEffects {
   }
 }
 export function addKartDetails(body, team) {
-  const dark = new THREE.MeshStandardMaterial({
+  const dark = new THREE.MeshPhongMaterial({
     color: 0x263840,
-    roughness: 0.38,
-    metalness: 0.4,
+    shininess: 75,
+    specular: 0x667788,
   });
-  const cream = new THREE.MeshStandardMaterial({
+  const cream = new THREE.MeshPhongMaterial({
     color: 0xfaf0d5,
-    roughness: 0.5,
+    shininess: 75,
+    specular: 0x667788,
   });
-  const metal = new THREE.MeshStandardMaterial({
+  const metal = new THREE.MeshPhongMaterial({
     color: 0xa5b8bd,
-    roughness: 0.25,
-    metalness: 0.75,
+    shininess: 75,
+    specular: 0x667788,
   });
   const sports = team.id === 0 || team.id === 2;
-  const navy = new THREE.MeshStandardMaterial({
+  const navy = new THREE.MeshPhongMaterial({
     color: sports ? 0x153d8a : 0x101f43,
-    roughness: 0.65,
+    shininess: 75,
+    specular: 0x667788,
   });
-  const shirt = new THREE.MeshStandardMaterial({
+  const shirt = new THREE.MeshPhongMaterial({
     color: sports ? 0xe1192f : 0xffffff,
-    roughness: 0.6,
+    shininess: 75,
+    specular: 0x667788,
   });
-  const helmetMat = new THREE.MeshStandardMaterial({
+  const helmetMat = new THREE.MeshPhongMaterial({
     color: team.hex,
-    roughness: 0.23,
-    metalness: 0.2,
+    shininess: 75,
+    specular: 0x667788,
+  });
+  const visorMat = new THREE.MeshPhongMaterial({
+    color: 0x165a8a,
+    shininess: 75,
+    specular: 0x667788,
   });
   const driver = new THREE.Group();
   driver.position.y = 1.45;
@@ -198,7 +206,6 @@ export function addKartDetails(body, team) {
   const add = (geometry, material, x, y, z) => {
     const o = new THREE.Mesh(geometry, material);
     o.position.set(x, y, z);
-    o.castShadow = true;
     if (y > 1.44 && z > -0.68 && z < 0.6) {
       o.position.y -= 1.45;
       driver.add(o);
@@ -247,7 +254,7 @@ export function addKartDetails(body, team) {
   );
   seat.rotation.x = -0.15;
   const torso = add(
-    new THREE.CylinderGeometry(0.45, 0.34, 0.8, 14),
+    new THREE.CylinderGeometry(0.45, 0.34, 0.8, 10),
     shirt,
     0,
     1.79,
@@ -255,14 +262,14 @@ export function addKartDetails(body, team) {
   );
   torso.scale.z = 0.8;
   torso.rotation.x = 0.15;
-  add(new THREE.SphereGeometry(0.42, 14, 8), shirt, 0, 2.09, -0.17).scale.set(
+  add(new THREE.SphereGeometry(0.42, 10, 6), shirt, 0, 2.09, -0.17).scale.set(
     1.15,
     0.5,
     0.86,
   );
   if (team.id === 3) {
     const skirt = add(
-      new THREE.CylinderGeometry(0.35, 0.58, 0.68, 16),
+      new THREE.CylinderGeometry(0.35, 0.58, 0.68, 10),
       navy,
       0,
       1.33,
@@ -273,7 +280,7 @@ export function addKartDetails(body, team) {
   } else {
     for (const side of [-1, 1]) {
       const leg = add(
-        new THREE.CapsuleGeometry(0.195, 0.52, 3, 8),
+        new THREE.CapsuleGeometry(0.195, 0.52, 2, 6),
         navy,
         side * 0.24,
         1.3,
@@ -294,45 +301,19 @@ export function addKartDetails(body, team) {
       collar.rotation.z = side * 0.4;
     }
   const helmet = add(
-    new THREE.SphereGeometry(0.55, 22, 14),
+    new THREE.SphereGeometry(0.55, 12, 8),
     helmetMat,
     0,
     2.68,
     -0.12,
   );
   helmet.scale.set(1, 0.96, 1.06);
-  // A curved, mirrored face shield with a sky band and moving highlights.
-  const lens = canvasMap(256, 256, (c) => {
-    const gradient = c.createLinearGradient(0, 20, 0, 242);
-    for (const [t, color] of [
-      [0, "#101836"],
-      [0.23, "#177cbc"],
-      [0.42, "#65defb"],
-      [0.47, "#ffe4b2"],
-      [0.49, "#243958"],
-      [0.55, "#103154"],
-      [0.77, "#081129"],
-      [1, "#364471"],
-    ])
-      gradient.addColorStop(t, color);
-    c.fillStyle = gradient;
-    c.fillRect(0, 0, 256, 256);
-    for (const x of [47, 68, 189]) {
-      c.fillStyle = x === 68 ? "#fff9" : "#fff4";
-      c.beginPath();
-      c.moveTo(x, 35);
-      c.lineTo(x + 17, 37);
-      c.lineTo(x - 14, 113);
-      c.lineTo(x - 25, 110);
-      c.fill();
-    }
-  });
   const shieldShape = (radius, start, span, material) => {
     const o = add(
       new THREE.SphereGeometry(
         radius,
-        36,
         12,
+        6,
         -0.14,
         Math.PI + 0.28,
         start * Math.PI,
@@ -347,17 +328,12 @@ export function addKartDetails(body, team) {
     return o;
   };
   shieldShape(0.573, 0.298, 0.307, dark);
-  shieldShape(
-    0.58,
-    0.324,
-    0.244,
-    new THREE.MeshMatcapMaterial({ matcap: lens, toneMapped: false }),
-  );
+  shieldShape(0.58, 0.324, 0.244, visorMat);
   const jaw = add(
     new THREE.SphereGeometry(
       0.566,
-      28,
-      6,
+      12,
+      4,
       0,
       Math.PI,
       0.61 * Math.PI,
@@ -388,7 +364,7 @@ export function addKartDetails(body, team) {
       -0.55,
     ).rotation.y = -side * 0.24;
     const chin = add(
-      new THREE.CylinderGeometry(0.08, 0.08, 0.082, 12),
+      new THREE.CylinderGeometry(0.08, 0.08, 0.082, 8),
       navy,
       side * 0.575,
       2.64,
@@ -397,7 +373,7 @@ export function addKartDetails(body, team) {
     chin.rotation.z = Math.PI / 2;
   }
   const stripe = add(
-    new THREE.SphereGeometry(0.558, 22, 3, 0, 2 * Math.PI, 1.46, 0.22),
+    new THREE.SphereGeometry(0.558, 14, 2, 0, 2 * Math.PI, 1.46, 0.22),
     cream,
     0,
     2.68,
@@ -406,7 +382,7 @@ export function addKartDetails(body, team) {
   stripe.scale.copy(helmet.scale);
   stripe.rotation.z = Math.PI / 2;
   const belt = add(
-    new THREE.SphereGeometry(0.558, 22, 3, 0, Math.PI * 2, 1.89, 0.1),
+    new THREE.SphereGeometry(0.558, 14, 2, 0, Math.PI * 2, 1.89, 0.1),
     navy,
     0,
     2.68,
@@ -415,7 +391,7 @@ export function addKartDetails(body, team) {
   belt.scale.copy(helmet.scale);
   for (const side of [-1, 1]) {
     const plug = add(
-      new THREE.CylinderGeometry(0.115, 0.115, 0.075, 12),
+      new THREE.CylinderGeometry(0.115, 0.115, 0.075, 8),
       metal,
       side * 0.54,
       2.64,
@@ -425,7 +401,7 @@ export function addKartDetails(body, team) {
   }
   for (const side of [-1, 1]) {
     const arm = add(
-      new THREE.CapsuleGeometry(0.15, 0.47, 3, 8),
+      new THREE.CapsuleGeometry(0.15, 0.47, 2, 6),
       shirt,
       side * 0.46,
       1.87,
@@ -433,9 +409,9 @@ export function addKartDetails(body, team) {
     );
     arm.rotation.x = -0.88;
     arm.rotation.z = -side * 0.35;
-    add(new THREE.SphereGeometry(0.18, 8, 6), cream, side * 0.4, 1.5, 0.53);
+    add(new THREE.SphereGeometry(0.18, 6, 5), cream, side * 0.4, 1.5, 0.53);
     const pipe = add(
-      new THREE.CylinderGeometry(0.18, 0.23, 0.65, 10),
+      new THREE.CylinderGeometry(0.18, 0.23, 0.65, 8),
       metal,
       side * 0.72,
       0.58,
@@ -443,7 +419,7 @@ export function addKartDetails(body, team) {
     );
     pipe.rotation.x = Math.PI / 2;
     const bore = add(
-      new THREE.CylinderGeometry(0.151, 0.19, 0.07, 14),
+      new THREE.CylinderGeometry(0.151, 0.19, 0.07, 8),
       dark,
       side * 0.72,
       0.58,
@@ -469,7 +445,7 @@ export function addKartDetails(body, team) {
   }
   // Raised wheel with spokes and a column reaching the dashboard.
   const stem = add(
-    new THREE.CylinderGeometry(0.065, 0.075, 0.7, 8),
+    new THREE.CylinderGeometry(0.065, 0.075, 0.7, 6),
     metal,
     0,
     1.29,
@@ -488,7 +464,7 @@ export function addKartDetails(body, team) {
     spoke.rotation.set(0.52, 0, -a);
   }
   const steering = add(
-    new THREE.TorusGeometry(0.42, 0.065, 6, 16),
+    new THREE.TorusGeometry(0.42, 0.065, 5, 12),
     dark,
     0,
     1.55,
@@ -507,7 +483,7 @@ export function addKartDetails(body, team) {
   });
   const num = add(
     new THREE.PlaneGeometry(0.85, 0.85),
-    new THREE.MeshStandardMaterial({ map: tex, roughness: 0.5 }),
+    new THREE.MeshLambertMaterial({ map: tex }),
     0,
     1.19,
     1.55,
@@ -632,12 +608,10 @@ export function createFootball(radius = 3.2) {
   geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
   const ball = new THREE.Mesh(
     geometry,
-    new THREE.MeshStandardMaterial({
+    new THREE.MeshLambertMaterial({
       vertexColors: true,
-      roughness: 0.55,
       side: THREE.DoubleSide,
     }),
   );
-  ball.castShadow = true;
   return ball;
 }

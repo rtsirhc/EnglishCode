@@ -7,6 +7,7 @@ import {
   buildSky,
   addCircuitFurniture,
   batchStatic,
+  batchByColor,
   pavingTexture,
   addSchoolHall,
 } from "./campus.js";
@@ -620,10 +621,8 @@ function buildBillboard(x, z, rotY, title, subtitle, accent, photoFile = null) {
   g.position.set(x, 0, z);
   g.rotation.y = rotY;
 
-  const poleMat = new THREE.MeshStandardMaterial({
+  const poleMat = new THREE.MeshLambertMaterial({
     color: 0x334155,
-    metalness: 0.5,
-    roughness: 0.4,
   });
   [-5.5, 5.5].forEach((px) => {
     const pole = new THREE.Mesh(
@@ -635,12 +634,11 @@ function buildBillboard(x, z, rotY, title, subtitle, accent, photoFile = null) {
   });
 
   const tex = makeBannerTexture(title, subtitle, "#0b1528", "#152b4a", accent);
-  const mat = new THREE.MeshStandardMaterial({
+  const mat = new THREE.MeshLambertMaterial({
     map: tex,
     emissive: 0x101c30,
     emissiveMap: tex,
     emissiveIntensity: 0.48,
-    roughness: 0.4,
   });
   if (photoFile) tryLoadOptionalPhoto(mat, photoFile);
 
@@ -665,22 +663,20 @@ export function createCarMesh(teamIndex) {
   const bodyGroup = new THREE.Group();
   root.add(bodyGroup);
 
-  const paintMat = new THREE.MeshPhysicalMaterial({
-    clearcoat: 1,
-    clearcoatRoughness: 0.19,
+  const paintMat = new THREE.MeshPhongMaterial({
     color: team.hex,
-    roughness: 0.28,
-    metalness: 0.35,
+    shininess: 75,
+    specular: 0x667788,
   });
-  const darkMat = new THREE.MeshStandardMaterial({
-    color: 0x0f172a,
-    roughness: 0.5,
-    metalness: 0.4,
+  const darkMat = new THREE.MeshPhongMaterial({
+    color: 0x142038,
+    shininess: 75,
+    specular: 0x667788,
   });
 
   // Main sporty chassis
   const chassis = new THREE.Mesh(
-    new RoundedBoxGeometry(2.3, 0.72, 4.3, 3, 0.23),
+    new RoundedBoxGeometry(2.3, 0.72, 4.3, 1, 0.23),
     paintMat,
   );
   chassis.position.y = 0.78;
@@ -688,7 +684,7 @@ export function createCarMesh(teamIndex) {
 
   // Nose wedge
   const nose = new THREE.Mesh(
-    new RoundedBoxGeometry(2.05, 0.42, 1.3, 3, 0.17),
+    new RoundedBoxGeometry(2.05, 0.42, 1.3, 1, 0.17),
     paintMat,
   );
   nose.position.set(0, 0.62, 2.25);
@@ -700,7 +696,7 @@ export function createCarMesh(teamIndex) {
 
   // Rear GT spoiler wing
   const wing = new THREE.Mesh(
-    new RoundedBoxGeometry(2.55, 0.16, 0.62, 2, 0.065),
+    new RoundedBoxGeometry(2.55, 0.16, 0.62, 1, 0.065),
     paintMat,
   );
   wing.position.set(0, 1.56, -1.95);
@@ -715,9 +711,9 @@ export function createCarMesh(teamIndex) {
     bodyGroup.add(strut);
   });
 
-  // A low splitter, side pods and wing end plates create a layered silhouette.
+  // A low splitter, side pods and wing end plates create a layered silhouette (crisp BoxGeometry keeps kart tris lean).
   function panel(x, y, z, w, h, d, mat) {
-    const part = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 1, 0.06), mat);
+    const part = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
     part.position.set(x, y, z);
     bodyGroup.add(part);
     return part;
@@ -791,13 +787,49 @@ export function createCarMesh(teamIndex) {
     bodyGroup.add(tl);
   });
 
-  batchStatic(driver);
-  batchStatic(bodyGroup);
   const shadow = contactShadow();
   root.add(shadow);
 
-  // 4 detachable/spinning wheels (slide outward during Pit Stop!)
-  const wheelGeo = new THREE.LatheGeometry(
+  // 4 detachable/spinning wheels — 1 merged single-draw mesh per wheel (combined tire + spoke rim atlas)!
+  const wheelAtlas = makeCanvasTexture(256, 128, (ctx) => {
+    // Left half (u: 0..0.5): treaded tire sidewall
+    ctx.fillStyle = "#343853";
+    ctx.fillRect(0, 0, 128, 128);
+    for (const y of [56, 64, 72]) {
+      ctx.fillStyle = "#0b0e17";
+      ctx.fillRect(0, y - 2, 128, 3);
+      ctx.fillStyle = "#535568";
+      ctx.fillRect(0, y, 128, 1);
+    }
+    for (const y of [12, 114]) {
+      ctx.fillStyle = "#e7e3bd";
+      ctx.fillRect(0, y, 128, 1);
+      ctx.fillStyle = "#e5bb4e";
+      ctx.fillRect(0, y + 3, 128, 1);
+    }
+    // Right half (u: 0.5..1.0): 7-spoke alloy rim + team color center hub
+    ctx.save();
+    ctx.translate(192, 64);
+    ctx.fillStyle = "#e5ebf1";
+    ctx.fillRect(-64, -64, 128, 128);
+    ctx.fillStyle = "#071123";
+    ctx.beginPath();
+    ctx.arc(0, 0, 55, 0, Math.PI * 2);
+    ctx.fill();
+    for (let i = 0; i < 7; i++) {
+      ctx.rotate((2 * Math.PI) / 7);
+      ctx.fillStyle = "#e7f6ff";
+      ctx.fillRect(-6, 15, 12, 44);
+    }
+    ctx.fillStyle = team.color;
+    ctx.beginPath();
+    ctx.arc(0, 0, 18, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  });
+  const wheelMat = new THREE.MeshLambertMaterial({ map: wheelAtlas });
+
+  const tirePart = new THREE.LatheGeometry(
     [
       [0.275, -0.3],
       [0.48, -0.3],
@@ -808,56 +840,16 @@ export function createCarMesh(teamIndex) {
       [0.48, 0.3],
       [0.275, 0.3],
     ].map(([r, y]) => new THREE.Vector2(r, y)),
-    28,
+    14,
   );
-  wheelGeo.rotateZ(Math.PI / 2);
-  const rimGeo = new THREE.CylinderGeometry(0.35, 0.35, 0.61, 16);
-  rimGeo.rotateZ(Math.PI / 2);
-  const tireMat = new THREE.MeshStandardMaterial({
-    map: makeCanvasTexture(512, 128, (c) => {
-      c.fillStyle = "#343853";
-      c.fillRect(0, 0, 512, 128);
-      for (const y of [56, 64, 72]) {
-        c.fillStyle = "#0b0e17";
-        c.fillRect(0, y - 2, 512, 3);
-        c.fillStyle = "#535568";
-        c.fillRect(0, y, 512, 1);
-      }
-      for (const y of [12, 114]) {
-        c.fillStyle = "#e7e3bd";
-        c.fillRect(0, y, 512, 1);
-        c.fillStyle = "#e5bb4e";
-        c.fillRect(0, y + 3, 512, 1);
-        c.font = "bold italic 13px sans-serif";
-        c.textAlign = "center";
-        for (const x of [64, 320])
-          c.fillText("TURBO   / /", x, y === 12 ? 30 : 108);
-      }
-    }),
-    roughness: 0.79,
-  });
-  const spokes = makeCanvasTexture(128, 128, (ctx) => {
-    ctx.fillStyle = "#e5ebf1";
-    ctx.fillRect(0, 0, 128, 128);
-    ctx.translate(64, 64);
-    ctx.fillStyle = "#071123";
-    ctx.beginPath();
-    ctx.arc(0, 0, 55, 0, Math.PI * 2);
-    ctx.fill();
-    for (let i = 0; i < 7; i++) {
-      ctx.rotate((2 * Math.PI) / 7);
-      ctx.fillStyle = "#e7f6ff";
-      ctx.fillRect(-6, 15, 12, 44);
-      ctx.fillStyle = "#fff";
-      ctx.fillRect(-6, 21, 3, 32);
-    }
-  });
-  const rimMat = new THREE.MeshStandardMaterial({
-    map: spokes,
-    color: 0xf8faff,
-    metalness: 0.36,
-    roughness: 0.28,
-  });
+  tirePart.rotateZ(Math.PI / 2);
+  const tUv = tirePart.attributes.uv;
+  for (let k = 0; k < tUv.count; k++) tUv.setX(k, tUv.getX(k) * 0.48);
+
+  const rimPart = new THREE.CylinderGeometry(0.35, 0.35, 0.61, 12);
+  rimPart.rotateZ(Math.PI / 2);
+  const rUv = rimPart.attributes.uv;
+  for (let k = 0; k < rUv.count; k++) rUv.setX(k, 0.52 + rUv.getX(k) * 0.46);
 
   const wheelHome = [
     [-1.25, 0.55, 1.35],
@@ -868,24 +860,21 @@ export function createCarMesh(teamIndex) {
   const wheels = wheelHome.map(([wx, wy, wz]) => {
     const wg = new THREE.Group();
     wg.position.set(wx, wy, wz);
-    wg.add(new THREE.Mesh(wheelGeo, tireMat));
-    wg.add(new THREE.Mesh(rimGeo, rimMat));
-    const hub = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.122, 0.122, 0.66, 8),
-      paintMat,
-    );
-    hub.rotation.z = Math.PI / 2;
-    wg.add(hub);
+    wg.add(new THREE.Mesh(tirePart.clone(), wheelMat));
+    wg.add(new THREE.Mesh(rimPart.clone(), wheelMat));
+    batchStatic(wg);
     wg.userData.home = new THREE.Vector3(wx, wy, wz);
     wg.userData.side = Math.sign(wx);
     bodyGroup.add(wg);
     return wg;
   });
+  tirePart.dispose();
+  rimPart.dispose();
 
   // Hydraulic Pit Stop Jack Stand (hidden until Pit Stop!)
   const pitJack = new THREE.Group();
   pitJack.visible = false;
-  const jackMat = new THREE.MeshStandardMaterial({
+  const jackMat = new THREE.MeshLambertMaterial({
     color: 0xfacc15,
     emissive: 0x713f12,
     emissiveIntensity: 0.5,
@@ -955,13 +944,12 @@ export function createCarMesh(teamIndex) {
   // Power VFX: 3D Ice Block (Freeze 3s)
   const iceBlock = new THREE.Mesh(
     new THREE.BoxGeometry(3.3, 2.3, 5.2),
-    new THREE.MeshStandardMaterial({
+    new THREE.MeshLambertMaterial({
       color: 0x67e8f9,
       emissive: 0x06b6d4,
       emissiveIntensity: 0.55,
       transparent: true,
       opacity: 0.52,
-      roughness: 0.1,
     }),
   );
   iceBlock.position.y = 1.15;
@@ -1026,6 +1014,23 @@ export function createCarMesh(teamIndex) {
   }
   root.add(sparks);
 
+  // Merge every rigid part by material: ~50 draw calls per kart become ~15,
+  // multiplied by four views. Animated groups keep their own meshes.
+  for (const g of [
+    driver,
+    boostGroup,
+    iceBlock,
+    reverseRing,
+    shieldDome,
+    crownGroup,
+    ...wheels,
+  ])
+    g.userData.dynamic = true;
+  batchStatic(bodyGroup);
+  batchStatic(driver);
+  batchByColor(bodyGroup);
+  batchByColor(driver);
+
   root.userData = {
     shadow,
     driver,
@@ -1040,20 +1045,20 @@ export function createCarMesh(teamIndex) {
     crownGroup,
     sparks,
   };
-  root.traverse((o) => {
-    if (o.isMesh && !o.material?.transparent) o.castShadow = true;
-  });
   return root;
 }
 
 export function buildCrownMesh(scale = 1) {
   const g = new THREE.Group();
-  const gold = new THREE.MeshStandardMaterial({
+  const gold = new THREE.MeshPhongMaterial({
     color: 0xffd12a,
-    emissive: 0xb45309,
-    emissiveIntensity: 0.55,
-    metalness: 0.7,
-    roughness: 0.2,
+    emissive: 0x92400e,
+    emissiveIntensity: 0.45,
+    shininess: 90,
+    specular: 0xfff3b0,
+  });
+  const gemMat = new THREE.MeshBasicMaterial({
+    color: 0xff3b52,
   });
   const base = new THREE.Mesh(
     new THREE.CylinderGeometry(1.15, 0.95, 0.65, 8),
@@ -1067,11 +1072,7 @@ export function buildCrownMesh(scale = 1) {
     g.add(spike);
     const gem = new THREE.Mesh(
       new THREE.OctahedronGeometry(0.17),
-      new THREE.MeshStandardMaterial({
-        color: 0xe5293e,
-        emissive: 0x851024,
-        metalness: 0.3,
-      }),
+      gemMat,
     );
     gem.position.set(Math.cos(a) * 1.08, 0, Math.sin(a) * 1.08);
     g.add(gem);
@@ -1100,8 +1101,8 @@ export function buildModeWorld(scene, modeId) {
     rampZones: [],
   };
 
-  // Shared campus ground plane
-  const groundMat = new THREE.MeshStandardMaterial({
+  // Shared campus ground plane (Lambert for fast 4-view fragment shading)
+  const groundMat = new THREE.MeshLambertMaterial({
     map: makeCanvasTexture(
       512,
       512,
@@ -1118,7 +1119,6 @@ export function buildModeWorld(scene, modeId) {
       22,
       22,
     ),
-    roughness: 0.92,
   });
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(420, 420), groundMat);
   ground.rotation.x = -Math.PI / 2;
@@ -1145,10 +1145,29 @@ export function buildModeWorld(scene, modeId) {
   meta.startLights.forEach((o) => (o.userData.dynamic = true));
   if (meta.ballMesh) meta.ballMesh.userData.dynamic = true;
   if (meta.crownPickup) meta.crownPickup.userData.dynamic = true;
-  batchStatic(worldGroup);
+  // Convert static untextured MeshStandardMaterial props to MeshLambertMaterial so batchByColor merges them cleanly.
+  const replacedMats = new Set();
   worldGroup.traverse((o) => {
-    if (o.isMesh && !o.material?.transparent) o.receiveShadow = true;
+    if (!o.isMesh || Array.isArray(o.material)) return;
+    let isDyn = false;
+    for (let p = o; p && p !== worldGroup; p = p.parent) {
+      if (p.userData.dynamic) { isDyn = true; break; }
+    }
+    if (isDyn) return;
+    const m = o.material;
+    if (m.type === "MeshStandardMaterial" && !m.transparent && !m.emissiveMap) {
+      replacedMats.add(m);
+      o.material = new THREE.MeshLambertMaterial({
+        color: m.color,
+        map: m.map || null,
+        side: m.side,
+        vertexColors: m.vertexColors,
+      });
+    }
   });
+  replacedMats.forEach((m) => m.dispose());
+  batchStatic(worldGroup);
+  batchByColor(worldGroup);
   return meta;
 }
 
@@ -1237,12 +1256,12 @@ function buildRaceArena(group, meta) {
   roadGeo.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
   roadGeo.setIndex(indices);
   roadGeo.computeVertexNormals();
-  group.add(
-    new THREE.Mesh(
-      roadGeo,
-      new THREE.MeshStandardMaterial({ map: roadTex, roughness: 0.78 }),
-    ),
+  const roadMesh = new THREE.Mesh(
+    roadGeo,
+    new THREE.MeshLambertMaterial({ map: roadTex }),
   );
+  roadMesh.receiveShadow = true;
+  group.add(roadMesh);
 
   const curbGeo = new THREE.BufferGeometry();
   curbGeo.setAttribute(
@@ -1369,21 +1388,19 @@ function buildRaceArena(group, meta) {
     buildBillboard(42, 76, 2.8, "FARO TURBO", "ENGLISH LEAGUE", "#29b6ff"),
   );
 
-  // 6 Boost Pads along the track
+  // 6 Boost Pads along the track (shared material so batchStatic merges all 6 into 1 draw)
   const boostTex = makeBoostPadTexture();
+  const boostMat = new THREE.MeshBasicMaterial({
+    map: boostTex,
+    transparent: true,
+    opacity: 0.94,
+  });
   const boostTs = [0.12, 0.28, 0.44, 0.62, 0.78, 0.91];
   boostTs.forEach((bt) => {
     const p = curve.getPointAt(bt);
     const tan = curve.getTangentAt(bt).normalize();
     const ang = Math.atan2(tan.x, tan.z);
-    const pad = new THREE.Mesh(
-      new THREE.PlaneGeometry(5.2, 8.5),
-      new THREE.MeshBasicMaterial({
-        map: boostTex,
-        transparent: true,
-        opacity: 0.94,
-      }),
-    );
+    const pad = new THREE.Mesh(new THREE.PlaneGeometry(5.2, 8.5), boostMat);
     pad.rotation.set(
       -Math.PI / 2 + slope(bt, meta.trackLength),
       ang + Math.PI,
@@ -1425,14 +1442,15 @@ function buildSoccerArena(group, meta) {
   // Pitch floor
   const pitch = new THREE.Mesh(
     new THREE.PlaneGeometry(W, H),
-    new THREE.MeshStandardMaterial({ map: makeTurfTexture(), roughness: 0.82 }),
+    new THREE.MeshLambertMaterial({ map: makeTurfTexture() }),
   );
   pitch.rotation.x = -Math.PI / 2;
   pitch.position.y = 0.04;
+  pitch.receiveShadow = true;
   group.add(pitch);
 
   // Translucent neon arena walls
-  const wallMat = new THREE.MeshStandardMaterial({
+  const wallMat = new THREE.MeshLambertMaterial({
     color: 0x1e3a5f,
     emissive: 0x0b2545,
     emissiveIntensity: 0.45,
@@ -1454,6 +1472,32 @@ function buildSoccerArena(group, meta) {
   // Left & Right walls with 18-unit wide Goal Openings in the middle!
   const goalHalf = 9.5;
   const sideLen = halfH - goalHalf;
+  // Shared net texture & material so both goal nets batch into 1 draw call.
+  const net = makeCanvasTexture(
+    128,
+    128,
+    (c, w, h) => {
+      c.strokeStyle = "#ffffffca";
+      c.lineWidth = 3;
+      for (let i = 0; i <= 4; i++) {
+        c.beginPath();
+        c.moveTo(i * 32, 0);
+        c.lineTo(i * 32, h);
+        c.moveTo(0, i * 32);
+        c.lineTo(w, i * 32);
+        c.stroke();
+      }
+    },
+    5,
+    2,
+  );
+  const cloth = new THREE.MeshBasicMaterial({
+    map: net,
+    side: THREE.DoubleSide,
+    transparent: true,
+    opacity: 0.64,
+    depthWrite: false,
+  });
   [-halfW, halfW].forEach((wx) => {
     const isOrangeGoal = wx > 0;
     const goalColor = isOrangeGoal ? 0xff7b29 : 0x29b6ff;
@@ -1470,31 +1514,6 @@ function buildSoccerArena(group, meta) {
     const goalDepth = 7.5;
     const dir = isOrangeGoal ? 1 : -1;
     // A net behind the goal line, open at the front.
-    const net = makeCanvasTexture(
-      128,
-      128,
-      (c, w, h) => {
-        c.strokeStyle = "#ffffffca";
-        c.lineWidth = 3;
-        for (let i = 0; i <= 4; i++) {
-          c.beginPath();
-          c.moveTo(i * 32, 0);
-          c.lineTo(i * 32, h);
-          c.moveTo(0, i * 32);
-          c.lineTo(w, i * 32);
-          c.stroke();
-        }
-      },
-      5,
-      2,
-    );
-    const cloth = new THREE.MeshBasicMaterial({
-      map: net,
-      side: THREE.DoubleSide,
-      transparent: true,
-      opacity: 0.64,
-      depthWrite: false,
-    });
     const frame = new THREE.MeshBasicMaterial({
       color: goalColor,
       toneMapped: false,
@@ -1566,8 +1585,12 @@ function buildSoccerArena(group, meta) {
     ),
   );
 
-  // 4 Boost Pads in corners + 2 midfield
+  // 4 Boost Pads in corners + 2 midfield (shared material batches all 6 into 1 draw call)
   const boostTex = makeBoostPadTexture();
+  const soccerBoostMat = new THREE.MeshBasicMaterial({
+    map: boostTex,
+    color: 0xffd166,
+  });
   [
     [-32, -20],
     [32, -20],
@@ -1576,10 +1599,7 @@ function buildSoccerArena(group, meta) {
     [0, -18],
     [0, 18],
   ].forEach(([bx, bz]) => {
-    const pad = new THREE.Mesh(
-      new THREE.CircleGeometry(3.2, 16),
-      new THREE.MeshBasicMaterial({ map: boostTex, color: 0xffd166 }),
-    );
+    const pad = new THREE.Mesh(new THREE.CircleGeometry(3.2, 16), soccerBoostMat);
     pad.rotation.x = -Math.PI / 2;
     pad.position.set(bx, 0.1, bz);
     group.add(pad);
@@ -1618,13 +1638,13 @@ function buildCrownArena(group, meta) {
   // Octagonal glowing Faro Plaza floor
   const floor = new THREE.Mesh(
     new THREE.CylinderGeometry(R, R + 2, 1.2, 24),
-    new THREE.MeshStandardMaterial({
+    new THREE.MeshLambertMaterial({
       map: pavingTexture(),
       color: 0xeee1ce,
-      roughness: 0.8,
     }),
   );
   floor.position.y = -0.56;
+  floor.receiveShadow = true;
   group.add(floor);
 
   const ring = new THREE.Mesh(
@@ -1725,18 +1745,19 @@ function buildCrownArena(group, meta) {
     p.castShadow = true;
   });
 
-  // 4 Boost Pads
+  // 4 Boost Pads (shared material batches all 4 into 1 draw call)
   const boostTex = makeBoostPadTexture();
+  const crownBoostMat = new THREE.MeshBasicMaterial({
+    map: boostTex,
+    toneMapped: false,
+  });
   [
     [0, -26],
     [0, 26],
     [-26, 0],
     [26, 0],
   ].forEach(([bx, bz]) => {
-    const pad = new THREE.Mesh(
-      new THREE.CircleGeometry(3.4, 16),
-      new THREE.MeshBasicMaterial({ map: boostTex, toneMapped: false }),
-    );
+    const pad = new THREE.Mesh(new THREE.CircleGeometry(3.4, 16), crownBoostMat);
     pad.rotation.x = -Math.PI / 2;
     pad.position.set(bx, 0.09, bz);
     group.add(pad);
@@ -1781,43 +1802,24 @@ function createPowerCrateMesh() {
   const g = new THREE.Group();
   const box = new THREE.Mesh(
     new THREE.OctahedronGeometry(1.35, 0),
-    new THREE.MeshStandardMaterial({
-      color: 0x38bdf8,
-      emissive: 0x0284c7,
-      emissiveIntensity: 0.7,
-      roughness: 0.2,
-      metalness: 0.4,
-    }),
+    new THREE.MeshBasicMaterial({ color: 0x38bdf8 }),
   );
   const ring = new THREE.Mesh(
-    new THREE.TorusGeometry(1.7, 0.12, 6, 16),
+    new THREE.TorusGeometry(1.7, 0.12, 5, 12),
     new THREE.MeshBasicMaterial({ color: 0xffc928 }),
   );
   g.add(box, ring);
+  batchByColor(g);
   return g;
 }
 
 export function createBaseScene() {
   const scene = new THREE.Scene();
   buildSky(scene);
-  scene.add(new THREE.HemisphereLight(0xfff5fe, 0x9c899c, 1.62));
-  const sun = new THREE.DirectionalLight(0xffdea1, 3.35);
+  // Two crisp lights (hemisphere + warm sun) keep afternoon contrast with 33% less fragment work.
+  scene.add(new THREE.HemisphereLight(0xf6f8ff, 0x8e8699, 1.85));
+  const sun = new THREE.DirectionalLight(0xffdfa6, 3.15);
   sun.position.set(-118, 70, 74);
-  sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
-  Object.assign(sun.shadow.camera, {
-    left: -115,
-    right: 115,
-    top: 115,
-    bottom: -115,
-    near: 1,
-    far: 280,
-  });
-  sun.shadow.bias = -0.0005;
-  sun.shadow.normalBias = 0.15;
   scene.add(sun);
-  const rim = new THREE.DirectionalLight(0x85caff, 1.05);
-  rim.position.set(60, 32, -75);
-  scene.add(rim);
   return scene;
 }
