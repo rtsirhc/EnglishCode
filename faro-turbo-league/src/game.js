@@ -198,7 +198,7 @@ class FaroTurboGame {
     }
     if (evt.type === "disconnected" && !this.isBot[evt.slot]) {
       this.showFeed(
-        `⚠️ P${evt.slot + 1} ${team.name} PAD DISCONNECTED · RECONNECT OR USE KEYS`,
+        `⚠️ P${evt.slot + 1} ${team.name} CONTROLLER LOST · RECONNECT OR USE KEYS`,
         "#ffce66",
       );
       this.broadcastSnapshot();
@@ -541,7 +541,7 @@ class FaroTurboGame {
           : null;
         if (car && POWERS[msg.powerId]) {
           if (car.heldPower)
-            reason = "Pilot already has equipment. Use it first!";
+            reason = "Driver already has a power. Press X / RB first!";
           else {
             car.heldPower = msg.powerId;
             car.fromCrew = true;
@@ -574,8 +574,8 @@ class FaroTurboGame {
           if (msg.choice === car.pitChoices[car.pitBolts]) {
             this.advancePitBolt(car.id, true);
             accepted = true;
-          } else reason = "Wrong socket. Match the highlighted number.";
-        } else reason = "Wheel already fitted. Match the next socket.";
+          } else reason = "Wrong bolt! Press the highlighted number.";
+        } else reason = "Tire already locked! Match the next bolt.";
       }
       const result = {
         type: "COMMAND_RESULT",
@@ -1560,7 +1560,7 @@ class FaroTurboGame {
         car.wake = 0;
         car.boostTimer = 1.55;
         audio.boost();
-        this.reward(car, "SLIPSTREAM!");
+        this.reward(car, "SPEED BOOST!");
         this.input.rumble(car.id, 0.2, 0.4, 115);
       }
     }
@@ -2419,6 +2419,7 @@ class FaroTurboGame {
     this.elSplitGrid.innerHTML = "";
     this.elSplitGrid.classList.toggle("stadium-mode", !this.splitScreen);
     this.quadEls = [];
+    const slotKeyHints = ["WASD + E", "Arrows + RShift", "IJKL + O", "Numpad 8456 + 0"];
     TEAMS.forEach((team, i) => {
       const pane = document.createElement("div");
       pane.className = "quad-hud";
@@ -2432,9 +2433,21 @@ class FaroTurboGame {
         </div>
         <div class="objective hidden" id="objective-${i}"><span></span><b>↑</b></div>
         <div class="quad-status" id="quad-status-${i}"></div>
+        <div class="quad-pad-lost hidden" id="quad-pad-lost-${i}">
+          <strong>🎮 CONTROLLER LOST</strong>
+          <span>Reconnect &amp; press any button · or use <b>${slotKeyHints[i]}</b></span>
+          <button type="button" class="pad-bot-btn">Switch P${i + 1} to Bot</button>
+        </div>
         <div class="quad-telemetry"><strong id="speed-${i}">0</strong><span>KM/H</span><div class="drift-meter"><i id="drift-${i}"></i></div><small id="crew-delivery-${i}">CREW ONLINE</small></div>
         <div class="quad-pit hidden" id="quad-pit-${i}"></div>
       `;
+      const padLostEl = pane.querySelector(`#quad-pad-lost-${i}`);
+      padLostEl.querySelector(".pad-bot-btn").addEventListener("click", () => {
+        this.isBot[i] = true;
+        this.input.slotDisconnected[i] = false;
+        this.showFeed(`🤖 P${i + 1} ${team.name} SWITCHED TO AI BOT`, team.color);
+        this.updateHud(true);
+      });
       this.elSplitGrid.appendChild(pane);
       const objective = pane.querySelector(`#objective-${i}`);
       this.quadEls.push({
@@ -2442,6 +2455,7 @@ class FaroTurboGame {
         statEl: pane.querySelector(`#quad-stat-${i}`),
         pwrEl: pane.querySelector(`#quad-power-${i}`),
         statusEl: pane.querySelector(`#quad-status-${i}`),
+        padLostEl,
         pitEl: pane.querySelector(`#quad-pit-${i}`),
         speedEl: pane.querySelector(`#speed-${i}`),
         driftEl: pane.querySelector(`#drift-${i}`),
@@ -2502,9 +2516,9 @@ class FaroTurboGame {
       if (this.elScoreBanner.dataset.score !== scoreKey) {
         this.elScoreBanner.dataset.score = scoreKey;
         this.elScoreBanner.innerHTML = `
-        <span style="color:#29b6ff">BLUE ${this.soccerScore.blue}</span>
+        <span style="color:#29b6ff">BLUE &amp; GREEN ${this.soccerScore.blue}</span>
         <span class="dash">–</span>
-        <span style="color:#ff7b29">${this.soccerScore.orange} ORANGE</span>
+        <span style="color:#ff7b29">${this.soccerScore.orange} RED &amp; GOLD</span>
       `;
       }
     } else if (this.elScoreBanner._h !== true) {
@@ -2521,6 +2535,7 @@ class FaroTurboGame {
         statEl,
         pwrEl,
         statusEl,
+        padLostEl,
         pitEl,
         speedEl,
         driftEl,
@@ -2565,7 +2580,7 @@ class FaroTurboGame {
         }
         cache.rank = car.rank;
       } else if (this.modeId === "soccer") {
-        statStr = car.team.side === "blue" ? "BLUE SIDE" : "ORANGE SIDE";
+        statStr = car.team.side === "blue" ? "BLUE + GREEN TEAM" : "RED + GOLD TEAM";
       } else {
         const hasCrown = this.crownState.holder === i;
         statStr = `${hasCrown ? "👑 " : ""}${Math.floor(car.points)} pts`;
@@ -2617,11 +2632,11 @@ class FaroTurboGame {
         this.input.slotDisconnected[i] &&
         this.input.padAssignments[i] === null;
       const crewStr = padWarn
-        ? "⚠️ PAD LOST · RECONNECT / KEYS"
+        ? "⚠️ CONTROLLER LOST"
         : car.drifting
           ? "DRIFT → RELEASE FOR TURBO"
           : car.wake > 0
-            ? `SLIPSTREAM ${Math.floor((car.wake / 0.9) * 100)}%`
+            ? `SPEED BOOST ${Math.floor((car.wake / 0.9) * 100)}%`
             : `TEAM TURBO   ${car.crewUses % 3} / 3`;
       if (cache.crew !== crewStr) {
         cache.crew = crewStr;
@@ -2630,6 +2645,7 @@ class FaroTurboGame {
       if (cache.padWarn !== padWarn) {
         cache.padWarn = padWarn;
         pane.classList.toggle("pad-lost", padWarn);
+        padLostEl.classList.toggle("hidden", !padWarn);
       }
       const turboOn = car.boostTimer > 0;
       if (cache.turbo !== turboOn) {
@@ -2649,7 +2665,7 @@ class FaroTurboGame {
             : "LB / B • SPIN"
           : car.rewardTime > 0
             ? car.reward
-            : "DRAFTING";
+            : "FOLLOWING BOOST";
         stCls = "quad-status boosted";
       } else if (car.freezeTimer > 0) {
         stText = `❄️ FROZEN ${car.freezeTimer.toFixed(1)}s`;
@@ -2755,9 +2771,17 @@ class FaroTurboGame {
       this.winnerId = blueWin ? 1 : 0;
       winnerName = tie ? "TIE" : blueWin ? "BLUE & GREEN" : "RED & GOLD";
       topScore = Math.max(this.soccerScore.blue, this.soccerScore.orange) * 100;
+      const blueGoals =
+        this.soccerScore.blue === 1
+          ? "1 GOAL"
+          : `${this.soccerScore.blue} GOALS`;
+      const orangeGoals =
+        this.soccerScore.orange === 1
+          ? "1 GOAL"
+          : `${this.soccerScore.orange} GOALS`;
       rowsHtml = `
-        <div class="podium-row" style="border-color:#29b6ff"><strong>BLUE & GREEN</strong><span>${this.soccerScore.blue} GOALS</span></div>
-        <div class="podium-row" style="border-color:#ff7b29"><strong>RED & GOLD</strong><span>${this.soccerScore.orange} GOALS</span></div>
+        <div class="podium-row" style="border-color:#29b6ff"><strong>BLUE &amp; GREEN</strong><span>${blueGoals}</span></div>
+        <div class="podium-row" style="border-color:#ff7b29"><strong>RED &amp; GOLD</strong><span>${orangeGoals}</span></div>
       `;
     } else {
       const score = (c) =>
@@ -2788,7 +2812,11 @@ class FaroTurboGame {
     });
 
     document.getElementById("finish-winner").textContent =
-      winnerName === "TIE" ? "DRAW GAME" : `${winnerName} WINS!`;
+      winnerName === "TIE"
+        ? "DRAW GAME!"
+        : winnerName.includes("&")
+          ? `${winnerName} WIN!`
+          : `${winnerName} WINS!`;
     this.cars.forEach((c, i) => {
       c.mesh.visible = i === this.winnerId;
       c.grounded = true;

@@ -1568,7 +1568,7 @@ function buildSoccerArena(group, meta) {
       -halfH - 9,
       0,
       "FARO LEAGUE",
-      "BLUE vs ORANGE",
+      "BLUE & GREEN vs RED & GOLD",
       "#29b6ff",
       "cancha.jpg",
     ),

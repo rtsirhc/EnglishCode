@@ -371,7 +371,7 @@ export const WORKSHOP_SENTENCES = {
       literal: 'Say the full past sentence aloud!',
     },
     {
-      chunks: ['They were', 'watching', 'when lights', 'went out.'],
+      chunks: ['They were', 'watching TV', 'when the lights', 'went out.'],
       literal: 'Say the full past sentence aloud!',
     },
     {
@@ -390,7 +390,7 @@ export const WORKSHOP_SENTENCES = {
     },
     {
       chunks: ['Take a', 'walk in', 'the big', 'park!'],
-      literal: 'Say the travel recommendation aloud!',
+      literal: 'Say the travel tip aloud!',
     },
     {
       chunks: ['She is', 'going to', 'pack her', 'passport.'],

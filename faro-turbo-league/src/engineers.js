@@ -19,10 +19,10 @@ const CODE_MAP = new Map(
   ),
 );
 const phases = {
-  lobby: "PILOTS VOTING",
+  lobby: "DRIVERS VOTING",
   countdown: "GET READY",
   playing: "LIVE",
-  pitstop: "SERVICE REQUIRED",
+  pitstop: "PIT STOP · CHANGE TIRES",
   finished: "SWAP DRIVERS",
 };
 
@@ -189,10 +189,10 @@ class EngineerConsole {
     document.getElementById("crew-grid").innerHTML = TEAMS.map(
       (team, i) => `
       <section class="crew-card" id="crew-${i}" style="--team:${team.color}">
-        <header class="crew-header"><span class="crew-number">0${i + 1}</span><div><h2>${team.name} CREW</h2><span class="car-status">Waiting for pilot</span></div><span class="crew-credit">0 SENT</span></header>
+        <header class="crew-header"><span class="crew-number">0${i + 1}</span><div><h2>${team.name} CREW</h2><span class="car-status">Waiting for driver</span></div><span class="crew-credit">0 SENT</span></header>
         <div class="mission-label"></div><div class="mission-content"></div>
         <div class="crew-feedback" role="status"></div>
-        <div class="equipment"><label>LOADOUT <select aria-label="${team.name} power">${POWER_LIST.map((p) => `<option value="${p.id}">${p.icon} ${p.name}</option>`).join("")}</select></label><label>TARGET <select aria-label="${team.name} target"><option value="">Leading rival</option>${TEAMS.filter(
+        <div class="equipment"><label>POWER <select aria-label="${team.name} power">${POWER_LIST.map((p) => `<option value="${p.id}">${p.icon} ${p.name}</option>`).join("")}</select></label><label>TARGET <select aria-label="${team.name} target"><option value="">Leading rival</option>${TEAMS.filter(
           (t) => t.id !== i,
         )
           .map((t) => `<option value="${t.id}">${t.name}</option>`)
@@ -282,10 +282,10 @@ class EngineerConsole {
         if (pending.kind === "power") {
           c.solved++;
           this.newQuestion(pending.team);
-          c.feedback = "DELIVERED → PILOT EQUIPPED";
+          c.feedback = "SENT TO DRIVER · PRESS X / RB!";
           audio.boost();
         } else {
-          c.feedback = "TIRE LOCKED · SAY NEXT CALLOUT!";
+          c.feedback = "TIRE LOCKED · SAY THE NEXT LINE!";
           audio.wrench();
         }
       } else c.feedback = msg.reason || "Arena is not ready. Try again.";
@@ -314,6 +314,10 @@ class EngineerConsole {
         c.challenge = 0;
         c.solved = 0;
         this.newQuestion(i);
+      });
+    } else if (old?.phase !== "pitstop" && msg.state.phase === "pitstop") {
+      this.crews.forEach((c) => {
+        c.feedback = "";
       });
     }
     this.renderStatus();
@@ -428,8 +432,8 @@ class EngineerConsole {
     card.classList.toggle("charged", c.charged);
     card.classList.toggle("in-pit", !!inPit);
     card.querySelector(".car-status").textContent = car
-      ? `${s.modeId === "soccer" ? s.soccerScore.blue + "–" + s.soccerScore.orange + " · " : car.rank ? "#" + car.rank + " · " : ""}${car.frozen ? "FROZEN" : car.boosted ? "TURBO" : car.pitActive ? "IN SERVICE" : car.heldPower ? car.heldPower.toUpperCase() + " READY" : Math.round(car.speed || 0) + " KM/H"}`
-      : "Waiting for pilot";
+      ? `${s.modeId === "soccer" ? s.soccerScore.blue + "–" + s.soccerScore.orange + " · " : car.rank ? "#" + car.rank + " · " : ""}${car.frozen ? "FROZEN" : car.boosted ? "TURBO" : car.pitActive ? "IN PIT STOP" : car.heldPower ? car.heldPower.toUpperCase() + " READY" : Math.round(car.speed || 0) + " KM/H"}`
+      : "Waiting for driver";
     const used = car?.crewUses ?? 0;
     card.style.setProperty(
       "--charge",
@@ -440,30 +444,30 @@ class EngineerConsole {
       ? "TEAM TURBO!"
       : `${car?.crewDeliveries ?? 0} SENT  •  TURBO ${used % 3}/3`;
     card.querySelector(".mission-label").textContent = inPit
-      ? `SERVICE BAY · TIRE ${car.pitBolts + 1} OF 4 · SPEAK ENGLISH`
+      ? `PIT STOP · TIRE ${car.pitBolts + 1} OF 4 · SPEAK ENGLISH`
       : c.workshop
-        ? `SPEAKING CIRCUIT · GRADE ${this.grade}`
-        : `ENGLISH LAB · GRADE ${this.grade}`;
+        ? `BUILD THE SENTENCE · GRADE ${this.grade}`
+        : `ENGLISH CHALLENGE · GRADE ${this.grade}`;
     const disabled = waiting || !active || (!inPit && !this.canPlay());
     let html = "";
     if (inPit) {
       const expected = car.pitChoices?.[car.pitBolts] ?? 0;
       const callout = getPitCallout(this.grade, car.pitBolts);
-      html = `<div class="socket-row">${[0, 1, 2, 3].map((n) => `<span class="socket ${n < car.pitBolts ? "done" : n === car.pitBolts ? "current" : ""}">${n < car.pitBolts ? "✓" : n + 1}</span>`).join("")}<span class="pit-badge">SOCKET ${expected + 1}</span></div><div class="say-aloud"><small>🗣️ SAY ALOUD TO LOCK TIRE</small><strong>“${callout.line}”</strong></div><p class="literal">${callout.literal}</p>`;
+      html = `<div class="socket-row">${[0, 1, 2, 3].map((n) => `<span class="socket ${n < car.pitBolts ? "done" : n === car.pitBolts ? "current" : ""}">${n < car.pitBolts ? "✓" : n + 1}</span>`).join("")}<span class="pit-badge">BOLT ${expected + 1}</span></div><div class="say-aloud"><small>🗣️ SAY ALOUD TO LOCK TIRE</small><strong>“${callout.line}”</strong></div><p class="literal">${callout.literal}</p>`;
       html += this.options(
         i,
-        ["SOCKET 1", "SOCKET 2", "SOCKET 3"],
+        ["BOLT 1", "BOLT 2", "BOLT 3"],
         disabled,
         expected,
       );
     } else if (c.charged) {
       const pName = POWER_LIST.find((p) => p.id === c.power).name;
-      html = `<div class="charged-display"><span>🗣️ SAY ALOUD TO LAUNCH ${pName}</span><div class="say-aloud"><strong>“${c.spokenLine}”</strong></div><p>Say the full sentence together, then press <b>${KEYS[i].join(" / ")}</b> or <b>SEND</b>.</p></div>`;
+      html = `<div class="charged-display"><span>🗣️ SAY ALOUD TO SEND ${pName}</span><div class="say-aloud"><strong>“${c.spokenLine}”</strong></div><p>Say the full sentence together, then press <b>${KEYS[i].join(" / ")}</b> or <b>SEND</b>.</p></div>`;
     } else if (c.workshop) {
       const chunks = c.workshopData.chunks;
       const labels = this.workshopOptionLabels(c);
       html =
-        `<div class="wire-sequence">${chunks.map((chunk, n) => `<span class="word-chip ${n < c.workStep ? "done" : n === c.workStep ? "current" : ""}">${n < c.workStep ? chunk : `${n + 1}. ${KEYS[i][c.sequence[n]]}`}</span>`).join("")}</div><p class="literal">${c.workshopData.literal}</p>` +
+        `<div class="wire-sequence">${chunks.map((chunk, n) => `<span class="word-chip ${n < c.workStep ? "done" : n === c.workStep ? "current" : ""}">${n < c.workStep ? chunk : `${n + 1}. ___`}</span>`).join("")}</div><p class="literal">${c.workshopData.literal}</p>` +
         this.options(i, labels, disabled);
     } else if (c.question) {
       html =
